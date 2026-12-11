@@ -1,8 +1,12 @@
 // Firebase Console > Project settings > Your apps > Web app > Config
 // Yahan apna config paste karein. (Ye keys public hoti hain; security firestore.rules se hoti hai.)
-export const firebaseConfig = {
-  apiKey: "PASTE_API_KEY",
-  authDomain: "PASTE_PROJECT.firebaseapp.com",
-  projectId: "PASTE_PROJECT_ID",
-  appId: "PASTE_APP_ID"
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyDYu60KJEXkQaf0MdsQCQb1bGGn3DHuyX8",
+  authDomain: "isp-system-905ba.firebaseapp.com",
+  projectId: "isp-system-905ba",
+  storageBucket: "isp-system-905ba.firebasestorage.app",
+  messagingSenderId: "342025723084",
+  appId: "1:342025723084:web:1c7b425d02aae0962c3669",
+  measurementId: "G-VCFM9J2WR4"
 };
