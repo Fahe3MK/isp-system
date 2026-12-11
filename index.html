@@ -1,364 +1,40 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-<base target="_top">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ISP ERP</title>
-<style>
-:root{--b:#0b5cff;--bg:#f3f5f9;--c:#fff;--t:#1b2433;--m:#6b7587;--g:#16a34a;--r:#dc2626;--o:#d97706;--bd:#e3e7ee}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--t);font-size:14px}
-header{background:var(--b);color:#fff;padding:10px 16px;display:flex;justify-content:space-between;align-items:center;gap:8px;position:sticky;top:0;z-index:5;flex-wrap:wrap}
-header h1{font-size:17px;margin:0}header .r2{display:flex;gap:6px;align-items:center;font-size:12px}
-nav{display:flex;gap:4px;overflow-x:auto;background:#fff;padding:6px 10px;border-bottom:1px solid var(--bd);position:sticky;top:46px;z-index:4}
-nav button{border:0;background:none;padding:8px 14px;border-radius:8px;font-weight:600;color:var(--m);cursor:pointer;white-space:nowrap}
-nav button.on{background:var(--b);color:#fff}
-main{padding:12px;max-width:1200px;margin:auto}
-.card{background:var(--c);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:12px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-.kpi{background:var(--c);border:1px solid var(--bd);border-radius:12px;padding:12px}
-.kpi small{color:var(--m);display:block;margin-bottom:4px}.kpi b{font-size:19px}
-.g{color:var(--g)}.r{color:var(--r)}.o{color:var(--o)}
-.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
-input,select,textarea{padding:9px;border:1px solid var(--bd);border-radius:8px;font-size:14px;background:#fff;width:100%}
-.bar input,.bar select{width:auto;flex:1;min-width:120px}
-button.btn{background:var(--b);color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:600;cursor:pointer}
-button.btn.s{background:#fff;color:var(--b);border:1px solid var(--b)}button.btn.d{background:var(--r)}button.btn.sm{padding:5px 9px;font-size:12px}
-button.btn.w{background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.5)}
-.tw{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:560px}
-th,td{padding:8px;text-align:left;border-bottom:1px solid var(--bd);white-space:nowrap}th{background:#f7f9fc;font-size:12px;color:var(--m)}
-tfoot td{font-weight:700;background:#f7f9fc}
-.tag{padding:2px 8px;border-radius:99px;font-size:12px;font-weight:600}.tag.a{background:#dcfce7;color:#166534}.tag.i{background:#fee2e2;color:#991b1b}.tag.p{background:#e0e7ff;color:#3730a3}
-.cb{display:flex;align-items:center;gap:8px;margin:5px 0}.cb span{min-width:90px}.cb i{display:block;height:10px;background:var(--b);border-radius:6px}
-#m{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:10;overflow:auto;padding:12px}#m.on{display:block}
-#mc{background:#fff;border-radius:14px;max-width:580px;margin:20px auto;padding:16px}
-#mc h3{margin:0 0 10px}label{display:block;font-size:12px;color:var(--m);margin:8px 0 3px}
-.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.acts{display:flex;gap:8px;margin-top:14px;justify-content:flex-end;flex-wrap:wrap}
-#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:10px;display:none;z-index:20}
-#login{max-width:340px;margin:10vh auto}#login input{margin:5px 0}#login h2{text-align:center}
-.hint{color:var(--m);font-size:12px}
-#inv{padding:8px;color:#000}#inv h2{margin:0}#inv table{min-width:0}#inv .hd{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:8px;margin-bottom:10px}
-@media print{body *{visibility:hidden}#inv,#inv *{visibility:visible}#inv{position:absolute;left:0;top:0;width:100%}.noprint{display:none!important}}
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta name="theme-color" content="#0b5cff">
+    <meta name="description" content="ISP Management and Billing System">
+
+    <title>ISP Manager</title>
+
+    <!-- Main stylesheet -->
+    <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
-<div id="login" class="card">
- <h2 id="lt">ISP ERP</h2>
- <p id="lsub" class="hint" style="text-align:center">Login</p>
- <div id="lsetup" style="display:none"><input id="l_nm" placeholder="Your full name"></div>
- <input id="l_u" placeholder="email" autocapitalize="off" autocomplete="email" onkeydown="if(event.key==='Enter')doLogin()">
- <input id="l_p" type="password" placeholder="Password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
- <input id="l_p2" type="password" placeholder="Confirm password" style="display:none" onkeydown="if(event.key==='Enter')doLogin()">
- <p id="lerr" class="r"></p><button class="btn" style="width:100%" id="lbtn" onclick="doLogin()">Login</button>
-</div>
-<div id="app" style="display:none">
-<header><h1 id="bn">ISP ERP</h1><div class="r2"><span id="me"></span><button class="btn w sm" onclick="accountForm()">My Account</button><button class="btn w sm" onclick="reload()">Refresh</button><button class="btn w sm" onclick="logout()">Logout</button></div></header>
-<nav id="nav"></nav>
-<main id="view"></main>
-</div>
-<div id="m"><div id="mc"><h3 id="mt"></h3><div id="mb"></div><div class="acts noprint"><button class="btn s" onclick="closeM()">Close</button><button class="btn" id="msave">Save</button></div></div></div>
-<div id="toast"></div>
 
-<script>
-let D={},TOKEN='',ME={},SETUP=false,PAYEDIT='';
-let S={dm:'',dp:'All',us:'',up:'All',ust:'All',rm:'',rp:'All',rs:'',rb:'All',em:'',ep:'All',ec:'All',eb:'All'};
-const $=s=>document.querySelector(s);
-const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const num=v=>Number(v)||0;
-const fm=n=>'Rs '+Math.round(n).toLocaleString('en-PK');
-const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
-S.dm=today().slice(0,7);S.rm=S.dm;
-const isAdmin=()=>ME.Role==='Admin';
-const canSet=()=>ME.Role==='Admin'||ME.ShowSettings==='Yes';
-const P=()=>String(D.settings.Partners||'Rafiq,FaheeM').split(',').map(s=>s.trim()).filter(Boolean);
-const CATS=()=>String(D.settings.Categories||'Other').split(',').map(s=>s.trim()).filter(Boolean);
-const sum=(a,f)=>a.reduce((x,y)=>x+(typeof f==='function'?f(y):num(y[f])),0);
-const opts=(arr,sel)=>arr.map(x=>`<option ${x===sel?'selected':''}>${esc(x)}</option>`).join('');
-const v=id=>($('#'+id)||{}).value||'';
-const mon=x=>String(x||'').slice(0,7);
-const pkTxt=(n,mb)=>esc(n||'-')+(mb?' ('+esc(mb)+' Mbps)':'');
-const byNames=(cur)=>[...new Set([...(D.accounts||[]).map(a=>a.Name),cur].filter(Boolean))];
-const byField=cur=>`<label>Entered by</label><select id="f_by">${opts(byNames(cur),cur)}</select>`;
-const byList=()=>[...new Set([...(D.accounts||[]).map(a=>a.Name),...D.payments.map(x=>x.EnteredBy),...D.expenses.map(x=>x.EnteredBy)].filter(Boolean))];
-function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',3200)}
+    <!-- Main application container -->
+    <div id="app">
+        <p class="center">Loading ISP Manager...</p>
+    </div>
 
-/* ---------- server calls & auth ---------- */
-const gs=(fn,...a)=>new Promise((res,rej)=>google.script.run.withSuccessHandler(r=>r&&r.error?rej(new Error(r.error)):res(r)).withFailureHandler(e=>rej(new Error(e.message||e)))[fn](...a));
-const call=(a,p)=>gs('api',TOKEN,a,p||{}).catch(e=>{if(e.message==='AUTH'){showLogin('Session expired, please login again')}throw e});
-async function load(){D=await call('load');ME=D.me}
-async function reload(){try{await load();buildNav();show(cur);toast('Refreshed')}catch(e){toast(e.message)}}
-function showLogin(msg){
- TOKEN='';sessionStorage.removeItem('tok');$('#app').style.display='none';$('#login').style.display='block';
- $('#lsetup').style.display=SETUP?'block':'none';$('#l_p2').style.display=SETUP?'block':'none';
- $('#lsub').textContent=SETUP?'First time setup: create the Admin account':'Login';$('#lbtn').textContent=SETUP?'Create Admin & Login':'Login';
- $('#lerr').textContent=msg||'';$('#l_p').value='';$('#l_p2').value='';
-}
-async function doLogin(){
- $('#lerr').textContent='';$('#lbtn').disabled=true;
- try{
-  let r;
-  if(SETUP){if(v('l_p')!==v('l_p2'))throw new Error('Passwords do not match');r=await gs('firstSetup',v('l_nm'),v('l_u'),v('l_p'))}
-  else r=await gs('login',v('l_u'),v('l_p'));
-  TOKEN=r.token;sessionStorage.tok=TOKEN;SETUP=false;await load();start();
- }catch(e){$('#lerr').textContent=e.message}
- $('#lbtn').disabled=false;
-}
-function logout(){gs('logout',TOKEN).catch(()=>{});showLogin()}
-function start(){
- $('#login').style.display='none';$('#app').style.display='block';
- $('#bn').textContent=D.settings.BusinessName||'ISP ERP';$('#me').textContent=ME.Name+' ('+ME.Role+')';buildNav();show('dash');
-}
-(async()=>{
- try{SETUP=(await gs('boot')).needSetup}catch(e){}
- if(!SETUP&&sessionStorage.tok){TOKEN=sessionStorage.tok;try{await load();start();return}catch(e){}}
- showLogin();
-})();
+    <!-- Application dialog -->
+    <dialog id="dlg"></dialog>
 
-/* ---------- navigation ---------- */
-let cur='dash';
-function buildNav(){
- const t=[['dash','Dashboard'],['users','Users'],['rec','Recovery'],['exp','Expenses']];if(canSet())t.push(['set','Settings']);
- $('#nav').innerHTML=t.map(x=>`<button data-t="${x[0]}">${x[1]}</button>`).join('');
- document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>show(b.dataset.t));
- $('#me').textContent=ME.Name+' ('+ME.Role+')';
-}
-function show(t){
- if(t==='set'&&!canSet())t='dash';
- cur=t;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
- ({dash:rDash,users:rUsers,rec:rRec,exp:rExp,set:rSet})[t]();
-}
-function modal(title,body,onSave,label){$('#mt').textContent=title;$('#mb').innerHTML=body;$('#m').classList.add('on');const b=$('#msave');b.style.display=onSave?'':'none';b.textContent=label||'Save';b.onclick=async()=>{b.disabled=true;try{await onSave()}catch(e){toast(e.message)}b.disabled=false}}
-function closeM(){$('#m').classList.remove('on')}
-async function act(a,p,msg){await call(a,p);await load();closeM();buildNav();show(cur);if(msg)toast(msg)}
-function csv(name,rows,cols){const e=x=>'"'+String(x==null?'':x).replace(/"/g,'""')+'"';const s='﻿'+[cols.join(','),...rows.map(r=>cols.map(c=>e(r[c])).join(','))].join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'text/csv'}));a.download=name+'.csv';document.body.appendChild(a);a.click();a.remove()}
+    <!-- Print container -->
+    <div id="print"></div>
 
-/* ---------- calculations ---------- */
-const share=(e,p)=>e.Partner===p?num(e.Amount):e.Partner==='Shared'?num(e.Amount)/P().length:0;
-function stats(p,m){
- const us=D.users.filter(u=>u.Status==='Active'&&u.Partner===p&&(!u.JoinDate||mon(u.JoinDate)<=m));
- const pays=D.payments.filter(x=>x.Partner===p&&x.Month===m);
- const paid={};pays.forEach(x=>paid[x.UserID]=(paid[x.UserID]||0)+num(x.Amount));
- const expected=sum(us,'Price'),collected=sum(pays,'Amount');
- const pend=us.map(u=>({u,rem:num(u.Price)-(paid[u.UserID]||0)})).filter(r=>r.rem>0);
- const exp=D.expenses.filter(e=>mon(e.Date)===m).reduce((a,e)=>a+share(e,p),0);
- return {users:us.length,expected,collected,pending:sum(pend,r=>r.rem),exp,net:collected-exp,pend};
-}
-function catBreak(m,pf){const o={};D.expenses.filter(e=>mon(e.Date)===m).forEach(e=>{const a=pf==='All'?num(e.Amount):share(e,pf);if(a)o[e.Category]=(o[e.Category]||0)+a});return Object.entries(o).sort((a,b)=>b[1]-a[1])}
+    <!-- Toast notifications -->
+    <div
+        id="toast"
+        role="status"
+        aria-live="polite">
+    </div>
 
-/* ---------- Dashboard ---------- */
-function rDash(){
- const m=S.dm,rows=P().map(p=>({p,...stats(p,m)}));
- const sel=S.dp==='All'?rows:rows.filter(r=>r.p===S.dp);
- const T={users:sum(sel,'users'),expected:sum(sel,'expected'),collected:sum(sel,'collected'),pending:sum(sel,'pending')};
- T.exp=S.dp==='All'?sum(D.expenses.filter(e=>mon(e.Date)===m),'Amount'):sum(sel,'exp');
- T.net=T.collected-T.exp;
- const cb=catBreak(m,S.dp),mx=Math.max(1,...cb.map(c=>c[1]));
- const pend=sel.flatMap(r=>r.pend.map(x=>({...x,p:r.p})));
- $('#view').innerHTML=`
- <div class="bar noprint"><input type="month" value="${m}" onchange="S.dm=this.value||S.dm;rDash()"><select onchange="S.dp=this.value;rDash()"><option>All</option>${opts(P(),S.dp)}</select>
- <button class="btn s" onclick="expDash()">Export CSV</button><button class="btn s" onclick="window.print()">Print</button></div>
- <div class="grid">
- <div class="kpi"><small>Active Users</small><b>${T.users}</b></div>
- <div class="kpi"><small>Expected (Package Total)</small><b>${fm(T.expected)}</b></div>
- <div class="kpi"><small>Recovery Collected</small><b class="g">${fm(T.collected)}</b></div>
- <div class="kpi"><small>Pending Recovery</small><b class="o">${fm(T.pending)}</b></div>
- <div class="kpi"><small>Expenses</small><b class="r">${fm(T.exp)}</b></div>
- <div class="kpi"><small>Net Profit (Collected − Expenses)</small><b class="${T.net>=0?'g':'r'}">${fm(T.net)}</b></div>
- <div class="kpi"><small>Expected Net (Expected − Expenses)</small><b>${fm(T.expected-T.exp)}</b></div></div>
- <div class="card" style="margin-top:12px"><b>Partner-wise</b><div class="tw"><table><thead><tr><th>Partner</th><th>Active</th><th>Expected</th><th>Collected</th><th>Pending</th><th>Expenses</th><th>Net</th></tr></thead><tbody>
- ${rows.map(r=>`<tr><td><b>${esc(r.p)}</b></td><td>${r.users}</td><td>${fm(r.expected)}</td><td class="g">${fm(r.collected)}</td><td class="o">${fm(r.pending)}</td><td class="r">${fm(r.exp)}</td><td class="${r.net>=0?'g':'r'}"><b>${fm(r.net)}</b></td></tr>`).join('')}</tbody></table></div>
- <small class="hint">"Shared" expenses are split equally between partners.</small></div>
- <div class="card"><b>Expenses by Category</b>${cb.length?cb.map(c=>`<div class="cb"><span>${esc(c[0])}</span><i style="width:${c[1]/mx*60}%"></i>${fm(c[1])}</div>`).join(''):'<p>No expenses this month.</p>'}</div>
- <div class="card"><b>Pending Users (${pend.length})</b><div class="tw"><table><thead><tr><th>Username</th><th>Name</th><th>Partner</th><th>Package</th><th>Remaining</th><th class="noprint"></th></tr></thead><tbody>
- ${pend.map(r=>`<tr><td>${esc(r.u.Username)}</td><td>${esc(r.u.Name)}</td><td>${esc(r.p)}</td><td>${pkTxt(r.u.Package,r.u.Mbps)}</td><td class="o">${fm(r.rem)}</td><td class="noprint"><button class="btn sm" onclick="payForm('${r.u.UserID}','${m}')">Collect</button></td></tr>`).join('')}</tbody></table></div></div>`;
-}
-function expDash(){const m=S.dm;csv('report-'+m,P().map(p=>{const s=stats(p,m);return {Month:m,Partner:p,ActiveUsers:s.users,Expected:s.expected,Collected:s.collected,Pending:s.pending,Expenses:Math.round(s.exp),Net:Math.round(s.net)}}),['Month','Partner','ActiveUsers','Expected','Collected','Pending','Expenses','Net'])}
+    <!-- Main JavaScript application -->
+    <script type="module" src="app.js"></script>
 
-/* ---------- Users ---------- */
-const UCOLS=['UserID','Username','Name','Phone','Address','Package','Mbps','Price','Partner','Status','JoinDate','Notes','EnteredBy','EnteredAt','LastEditedBy'];
-function rUsers(){
- $('#view').innerHTML=`<div class="bar"><input id="us" placeholder="Search username / name / phone" value="${esc(S.us)}" oninput="S.us=this.value;fillUsers()">
- <select onchange="S.up=this.value;fillUsers()"><option>All</option>${opts(P(),S.up)}</select>
- <select onchange="S.ust=this.value;fillUsers()"><option>All</option>${opts(['Active','Inactive'],S.ust)}</select>
- <button class="btn" onclick="userForm()">+ Add User</button><button class="btn s" onclick="importForm()">Bulk Import</button><button class="btn s" onclick="csv('users',D.users,UCOLS)">Export</button></div>
- <div class="card"><div class="tw" id="tb"></div></div>`;fillUsers();
-}
-function fillUsers(){
- const q=S.us.toLowerCase();
- const l=D.users.filter(u=>(S.up==='All'||u.Partner===S.up)&&(S.ust==='All'||u.Status===S.ust)&&(!q||[u.Username,u.Name,u.Phone].join(' ').toLowerCase().includes(q)));
- $('#tb').innerHTML=`<table><thead><tr><th>ID</th><th>Username</th><th>Name</th><th>Phone</th><th>Package</th><th>Price</th><th>Partner</th><th>Status</th><th>By</th><th></th></tr></thead><tbody>
- ${l.map(u=>`<tr><td>${u.UserID}</td><td>${esc(u.Username)}</td><td>${esc(u.Name)}</td><td>${esc(u.Phone)}</td><td>${pkTxt(u.Package,u.Mbps)}</td><td>${fm(num(u.Price))}</td><td>${esc(u.Partner)}</td><td><span class="tag ${u.Status==='Active'?'a':'i'}">${u.Status}</span></td><td>${esc(u.EnteredBy)}</td>
- <td><button class="btn sm" onclick="payForm('${u.UserID}')">Collect</button> <button class="btn s sm" onclick="userForm('${u.UserID}')">Edit</button></td></tr>`).join('')}</tbody>
- <tfoot><tr><td colspan="5">${l.length} users</td><td colspan="5">${fm(sum(l.filter(u=>u.Status==='Active'),'Price'))} active total</td></tr></tfoot></table>`;
-}
-function pkOpts(sel){
- const names=D.packages.map(p=>p.Package);if(sel&&!names.includes(sel))names.push(sel);
- return '<option value="">-- custom / none --</option>'+names.map(n=>{const p=D.packages.find(x=>x.Package===n);return `<option value="${esc(n)}" ${n===sel?'selected':''}>${esc(n)}${p&&p.Mbps?' - '+p.Mbps+' Mbps':''}${p?' - '+fm(num(p.Price)):''}</option>`}).join('');
-}
-function userForm(id){
- const u=D.users.find(x=>x.UserID===id)||{Status:'Active',JoinDate:today(),Partner:P()[0]};
- modal(id?'Edit User':'Add User',`
- <div class="row2"><div><label>Username *</label><input id="f_un" value="${esc(u.Username)}"></div><div><label>Name</label><input id="f_nm" value="${esc(u.Name)}"></div></div>
- <div class="row2"><div><label>Phone</label><input id="f_ph" value="${esc(u.Phone)}"></div><div><label>Partner *</label><select id="f_pt">${opts(P(),u.Partner)}</select></div></div>
- <label>Address</label><input id="f_ad" value="${esc(u.Address)}">
- <label>Package</label><select id="f_pk" onchange="pkChange()">${pkOpts(u.Package)}</select>
- <div class="row2"><div><label>Mbps (editable)</label><input id="f_mb" type="number" value="${esc(u.Mbps)}"></div><div><label>Monthly Price Rs (editable, per user)</label><input id="f_pr" type="number" value="${esc(u.Price)}"></div></div>
- <div class="row2"><div><label>Status</label><select id="f_st">${opts(['Active','Inactive'],u.Status)}</select></div><div><label>Join Date</label><input id="f_jd" type="date" value="${esc(u.JoinDate)}"></div></div>
- <label>Notes</label><input id="f_no" value="${esc(u.Notes)}">
- ${byField(u.EnteredBy||ME.Name)}
- ${id&&isAdmin()?`<button class="btn d sm" style="margin-top:10px" onclick="delUser('${id}')">Delete User</button>`:''}`,
- async()=>{
-  const un=v('f_un').trim();if(!un)throw new Error('Username required');
-  await act('saveUser',{UserID:id||'',Username:un,Name:v('f_nm'),Phone:v('f_ph'),Address:v('f_ad'),Package:v('f_pk'),Mbps:v('f_mb'),Price:num(v('f_pr')),Partner:v('f_pt'),Status:v('f_st'),JoinDate:v('f_jd'),Notes:v('f_no'),EnteredBy:v('f_by')},'Saved');
- });
-}
-function pkChange(){const p=D.packages.find(x=>x.Package===v('f_pk'));if(p){$('#f_mb').value=p.Mbps||'';$('#f_pr').value=p.Price||0}}
-function delUser(id){if(confirm('Delete this user? Payment history stays.'))act('delUser',{id},'Deleted')}
-function importForm(){
- modal('Bulk Import Users',`<p>Paste rows from Google Sheets (tab/comma separated). Column order:<br><b>Username, Name, Phone, Address, Package, Mbps, Price, Partner, Status</b><br>Mbps / Price blank = taken from package. Existing usernames are skipped.</p><textarea id="imp" rows="10"></textarea>`,async()=>{
-  const list=v('imp').split('\n').map(l=>l.split(/\t|,/).map(s=>s.trim())).filter(r=>r[0]&&r[0].toLowerCase()!=='username').map(r=>{
-   const pk=D.packages.find(p=>p.Package===r[4]);
-   return {Username:r[0],Name:r[1]||'',Phone:r[2]||'',Address:r[3]||'',Package:r[4]||'',Mbps:num(r[5])||(pk?num(pk.Mbps):''),Price:num(r[6])||(pk?num(pk.Price):0),Partner:P().find(p=>p.toLowerCase()===String(r[7]||'').toLowerCase())||P()[0],Status:/^inact/i.test(r[8]||'')?'Inactive':'Active'};
-  });
-  if(!list.length)throw new Error('Nothing to import');
-  const r=await call('importUsers',{list});await load();closeM();show('users');toast(r.added+' added, '+r.skipped+' skipped');
- },'Import');
-}
-
-/* ---------- Recovery & Invoice ---------- */
-const RCOLS=['InvoiceNo','Date','Username','Name','Partner','Month','Package','Mbps','MonthlyPrice','Amount','Method','Note','EnteredBy','EnteredAt','LastEditedBy'];
-function rRec(){
- $('#view').innerHTML=`<div class="bar"><input type="month" value="${S.rm}" onchange="S.rm=this.value;rRec()"><select onchange="S.rp=this.value;rRec()"><option>All</option>${opts(P(),S.rp)}</select>
- <select onchange="S.rb=this.value;fillRec()"><option value="All">All staff</option>${byList().map(n=>`<option ${n===S.rb?'selected':''}>${esc(n)}</option>`).join('')}</select>
- <input placeholder="Search" value="${esc(S.rs)}" oninput="S.rs=this.value;fillRec()"><button class="btn" onclick="payForm()">+ Collect Payment</button><button class="btn s" onclick="csv('recovery',recList(),RCOLS)">Export</button></div>
- <div class="card"><div class="tw" id="tb"></div></div>`;fillRec();
-}
-function recList(){const q=S.rs.toLowerCase();return D.payments.filter(x=>(!S.rm||x.Month===S.rm)&&(S.rp==='All'||x.Partner===S.rp)&&(S.rb==='All'||x.EnteredBy===S.rb)&&(!q||[x.Username,x.Name,x.InvoiceNo].join(' ').toLowerCase().includes(q))).sort((a,b)=>String(b.InvoiceNo).localeCompare(String(a.InvoiceNo)))}
-function fillRec(){
- const l=recList(),by=P().map(p=>`${esc(p)}: ${fm(sum(l.filter(x=>x.Partner===p),'Amount'))}`).join(' &nbsp;|&nbsp; ');
- $('#tb').innerHTML=`<table><thead><tr><th>Invoice</th><th>Date</th><th>Username</th><th>Partner</th><th>Month</th><th>Package</th><th>Amount</th><th>Method</th><th>By</th><th></th></tr></thead><tbody>
- ${l.map(x=>`<tr><td>${esc(x.InvoiceNo)}</td><td>${esc(x.Date)}</td><td>${esc(x.Username)}</td><td>${esc(x.Partner)}</td><td>${esc(x.Month)}</td><td>${pkTxt(x.Package,x.Mbps)}</td><td>${fm(num(x.Amount))}</td><td>${esc(x.Method)}</td><td>${esc(x.EnteredBy)}</td>
- <td><button class="btn sm" onclick="showInvoice('${x.PaymentID}')">Invoice</button> <button class="btn s sm" onclick="payForm('','','${x.PaymentID}')">Edit</button>${isAdmin()?` <button class="btn d sm" onclick="delPay('${x.PaymentID}')">×</button>`:''}</td></tr>`).join('')}</tbody>
- <tfoot><tr><td colspan="6">${l.length} payments &nbsp; ${by}</td><td colspan="4">${fm(sum(l,'Amount'))}</td></tr></tfoot></table>`;
-}
-function delPay(id){if(confirm('Delete this payment record?'))act('delPayment',{id},'Deleted')}
-function remaining(uid,m,price,exclude){return Math.max(0,price-sum(D.payments.filter(x=>x.UserID===uid&&x.Month===m&&x.PaymentID!==exclude),'Amount'))}
-function userOpts(q,sel){
- q=(q||'').toLowerCase();
- return '<option value="">-- select user --</option>'+D.users.filter(u=>u.UserID===sel||!q||[u.Username,u.Name,u.Phone,u.Package].join(' ').toLowerCase().includes(q)).map(u=>
- `<option value="${u.UserID}" ${u.UserID===sel?'selected':''}>${esc(u.Name||'-')} (${esc(u.Username)}) | ${esc(u.Package||'-')}${u.Mbps?' '+esc(u.Mbps)+'Mbps':''} | ${fm(num(u.Price))} | ${esc(u.Partner)}${u.Status!=='Active'?' [Inactive]':''}</option>`).join('');
-}
-function payForm(uid,month,pid){
- const ex=pid?D.payments.find(x=>x.PaymentID===pid):null;PAYEDIT=pid||'';
- if(ex)uid=ex.UserID;
- const u=D.users.find(x=>x.UserID===uid)||{};
- const pk=ex?ex.Package:u.Package,mb=ex?ex.Mbps:u.Mbps,mp=ex?ex.MonthlyPrice:u.Price;
- modal(ex?'Edit Payment '+ex.InvoiceNo:'Collect Payment',`
- ${ex?'':'<input id="f_s" placeholder="Search user (name / username / phone)" oninput="payFilter()" style="margin-bottom:6px">'}
- <label>User (Name | Package | Price | Partner)</label><select id="f_u" onchange="payUser()" ${ex?'disabled':''}>${userOpts('',uid)}</select>
- <div id="pinfo" class="hint" style="margin-top:4px"></div>
- <label>Package (editable)</label><select id="f_pk" onchange="payPk()">${pkOpts(pk)}</select>
- <div class="row2"><div><label>Mbps (editable)</label><input id="f_mb" type="number" value="${esc(mb)}"></div><div><label>Monthly Price Rs (editable)</label><input id="f_mp" type="number" value="${esc(mp)}" oninput="payCalc()"></div></div>
- <div class="row2"><div><label>Billing Month</label><input id="f_m" type="month" value="${esc(ex?ex.Month:(month||S.rm||today().slice(0,7)))}" onchange="payCalc()"></div><div><label>Date</label><input id="f_d" type="date" value="${esc(ex?ex.Date:today())}"></div></div>
- <div class="row2"><div><label>Amount received Rs (type manually)</label><input id="f_a" type="number" value="${ex?esc(ex.Amount):''}"></div><div><label>Method</label><select id="f_me">${opts(['Cash','JazzCash','Easypaisa','Bank','Other'],ex?ex.Method:'Cash')}</select></div></div>
- <label>Note</label><input id="f_n" value="${esc(ex?ex.Note:'')}">
- ${byField(ex?ex.EnteredBy:ME.Name)}
- <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="f_uu" style="width:auto"> Also update this user's package / Mbps / price</label>`,
- async()=>{
-  const id=v('f_u')||uid;if(!id)throw new Error('Select a user');if(num(v('f_a'))<=0)throw new Error('Enter amount');
-  const r=await call('savePayment',{PaymentID:pid||'',UserID:id,Date:v('f_d'),Month:v('f_m'),Package:v('f_pk'),Mbps:v('f_mb'),MonthlyPrice:num(v('f_mp')),Amount:num(v('f_a')),Method:v('f_me'),Note:v('f_n'),EnteredBy:v('f_by'),updateUser:$('#f_uu').checked});
-  await load();buildNav();show(cur);showInvoice(r.PaymentID);toast('Saved - '+r.InvoiceNo);
- },ex?'Save Changes':'Save & Invoice');
- if(ex)payInfo();else if(uid)payCalc();
-}
-function payFilter(){$('#f_u').innerHTML=userOpts(v('f_s'),v('f_u'))}
-function payUser(){const u=D.users.find(x=>x.UserID===v('f_u'));if(!u)return;$('#f_pk').innerHTML=pkOpts(u.Package);$('#f_mb').value=u.Mbps||'';$('#f_mp').value=u.Price||0;payCalc()}
-function payPk(){const p=D.packages.find(x=>x.Package===v('f_pk'));if(p){$('#f_mb').value=p.Mbps||'';$('#f_mp').value=p.Price||0}payCalc()}
-function payCalc(){const uid=v('f_u');if(!uid)return;const r=remaining(uid,v('f_m'),num(v('f_mp')),PAYEDIT);$('#f_a').value=r||num(v('f_mp'));payInfo()}
-function payInfo(){
- const uid=v('f_u'),u=D.users.find(x=>x.UserID===uid);if(!u){$('#pinfo').textContent='';return}
- const paid=sum(D.payments.filter(x=>x.UserID===uid&&x.Month===v('f_m')&&x.PaymentID!==PAYEDIT),'Amount');
- $('#pinfo').textContent=`${u.Partner} | already paid this month: ${fm(paid)} | remaining: ${fm(Math.max(0,num(v('f_mp'))-paid))}`;
-}
-function showInvoice(id){
- const p=D.payments.find(x=>x.PaymentID===id);if(!p)return;
- const u=D.users.find(x=>x.UserID===p.UserID)||{},st=D.settings;
- const mp=num(p.MonthlyPrice)||num(u.Price),bal=remaining(p.UserID,p.Month,mp);
- let ph=String(u.Phone||'').replace(/\D/g,'');if(ph.startsWith('0'))ph='92'+ph.slice(1);
- const wa=`https://wa.me/${ph}?text=${encodeURIComponent(`${st.BusinessName}\nInvoice: ${p.InvoiceNo}\nUser: ${p.Username}\nMonth: ${p.Month}\nPaid: Rs ${num(p.Amount)}\nBalance: Rs ${bal}\n${st.InvoiceFooter||''}`)}`;
- modal('Invoice',`<div id="inv"><div class="hd"><div><h2>${esc(st.BusinessName)}</h2>${esc(st.BusinessAddress)}<br>${esc(st.BusinessPhone)}</div><div style="text-align:right"><h2>INVOICE</h2><b>${esc(p.InvoiceNo)}</b><br>Date: ${esc(p.Date)}</div></div>
- <table><tr><td>Customer</td><td><b>${esc(u.Name||p.Name)}</b></td></tr><tr><td>Username</td><td>${esc(p.Username)}</td></tr><tr><td>Phone</td><td>${esc(u.Phone)}</td></tr><tr><td>Address</td><td>${esc(u.Address)}</td></tr>
- <tr><td>Package</td><td>${pkTxt(p.Package||u.Package,p.Mbps||u.Mbps)} - ${fm(mp)}/month</td></tr><tr><td>Billing Month</td><td>${esc(p.Month)}</td></tr><tr><td>Payment Method</td><td>${esc(p.Method)}</td></tr>
- <tr><td><b>Amount Paid</b></td><td><b>${fm(num(p.Amount))}</b></td></tr><tr><td>Balance Due (this month)</td><td>${fm(bal)}</td></tr><tr><td>Received by</td><td>${esc(p.EnteredBy)}</td></tr></table>
- <p style="text-align:center;margin-top:16px">${esc(st.InvoiceFooter||'')}</p></div>
- <div class="acts noprint"><a class="btn s" style="text-decoration:none" target="_blank" href="${wa}">WhatsApp</a><button class="btn" onclick="window.print()">Print / Save PDF</button></div>`,null);
-}
-
-/* ---------- Expenses ---------- */
-const ECOLS=['ExpID','Date','Category','Description','Amount','Partner','Note','EnteredBy','EnteredAt','LastEditedBy'];
-function rExp(){
- $('#view').innerHTML=`<div class="bar"><input type="month" value="${S.em}" onchange="S.em=this.value;fillExp()"><select onchange="S.ep=this.value;fillExp()"><option>All</option>${opts([...P(),'Shared'],S.ep)}</select>
- <select onchange="S.ec=this.value;fillExp()"><option>All</option>${opts(CATS(),S.ec)}</select>
- <select onchange="S.eb=this.value;fillExp()"><option value="All">All staff</option>${byList().map(n=>`<option ${n===S.eb?'selected':''}>${esc(n)}</option>`).join('')}</select>
- <button class="btn" onclick="expForm()">+ Add Expense</button><button class="btn s" onclick="csv('expenses',expList(),ECOLS)">Export</button></div>
- <div class="card" id="ecat"></div><div class="card"><div class="tw" id="tb"></div></div>`;fillExp();
-}
-function expList(){return D.expenses.filter(e=>(!S.em||mon(e.Date)===S.em)&&(S.ep==='All'||e.Partner===S.ep)&&(S.ec==='All'||e.Category===S.ec)&&(S.eb==='All'||e.EnteredBy===S.eb)).sort((a,b)=>String(b.Date).localeCompare(String(a.Date)))}
-function fillExp(){
- const l=expList(),o={};l.forEach(e=>o[e.Category]=(o[e.Category]||0)+num(e.Amount));
- $('#ecat').innerHTML='<b>Totals by category</b> '+(Object.entries(o).map(([k,a])=>`<span class="tag p" style="margin:2px;display:inline-block">${esc(k)}: ${fm(a)}</span>`).join('')||'-');
- $('#tb').innerHTML=`<table><thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Partner</th><th>Amount</th><th>By</th><th></th></tr></thead><tbody>
- ${l.map(e=>`<tr><td>${esc(e.Date)}</td><td>${esc(e.Category)}</td><td>${esc(e.Description)}</td><td>${esc(e.Partner)}</td><td>${fm(num(e.Amount))}</td><td>${esc(e.EnteredBy)}</td><td><button class="btn s sm" onclick="expForm('${e.ExpID}')">Edit</button></td></tr>`).join('')}</tbody><tfoot><tr><td colspan="4">${l.length} entries</td><td colspan="3">${fm(sum(l,'Amount'))}</td></tr></tfoot></table>`;
-}
-function expForm(id){
- const e=D.expenses.find(x=>x.ExpID===id)||{Date:today(),Partner:'Shared'};
- const cats=CATS();if(e.Category&&!cats.includes(e.Category))cats.push(e.Category);
- modal(id?'Edit Expense':'Add Expense',`
- <div class="row2"><div><label>Date</label><input id="f_d" type="date" value="${esc(e.Date)}"></div><div><label>Category</label><select id="f_c">${opts(cats,e.Category)}</select></div></div>
- <label>Description (e.g. 4 routers, fuel for bike)</label><input id="f_ds" value="${esc(e.Description)}">
- <div class="row2"><div><label>Amount (Rs)</label><input id="f_a" type="number" value="${esc(e.Amount)}"></div><div><label>Partner</label><select id="f_p">${opts([...P(),'Shared'],e.Partner)}</select></div></div>
- <label>Note</label><input id="f_n" value="${esc(e.Note)}">
- ${byField(e.EnteredBy||ME.Name)}
- ${id&&isAdmin()?`<button class="btn d sm" style="margin-top:10px" onclick="if(confirm('Delete?'))act('delExpense',{id:'${id}'},'Deleted')">Delete</button>`:''}`,
- async()=>{if(num(v('f_a'))<=0)throw new Error('Enter amount');await act('saveExpense',{ExpID:id||'',Date:v('f_d'),Category:v('f_c'),Description:v('f_ds'),Amount:num(v('f_a')),Partner:v('f_p'),Note:v('f_n'),EnteredBy:v('f_by')},'Saved')});
-}
-
-/* ---------- Settings & Accounts ---------- */
-function rSet(){
- const s=D.settings;
- $('#view').innerHTML=`<div class="card"><b>Business & Invoice</b>
- <label>Business Name</label><input id="s_bn" value="${esc(s.BusinessName)}"><div class="row2"><div><label>Phone</label><input id="s_bp" value="${esc(s.BusinessPhone)}"></div><div><label>Invoice Prefix</label><input id="s_ip" value="${esc(s.InvoicePrefix)}"></div></div>
- <label>Address</label><input id="s_ba" value="${esc(s.BusinessAddress)}"><label>Invoice Footer</label><input id="s_if" value="${esc(s.InvoiceFooter)}">
- <label>Partners (comma separated)</label><input id="s_pa" value="${esc(s.Partners)}"><div class="hint">Careful: renaming a partner does not rename old entries.</div>
- <label>Expense Categories (comma separated)</label><input id="s_ca" value="${esc(s.Categories)}"><div class="acts"><button class="btn" onclick="saveSet()">Save Settings</button></div></div>
- <div class="card"><b>Packages</b> <span class="hint">(one per line: Name, Mbps, Price)</span><textarea id="s_pk" rows="6">${esc(D.packages.map(p=>p.Package+', '+(p.Mbps||'')+', '+p.Price).join('\n'))}</textarea>
- <div class="hint">Price here is only the default. Each user can have a different price.</div><div class="acts"><button class="btn" onclick="savePk()">Save Packages</button></div></div>
- ${isAdmin()?`<div class="card"><div class="bar"><b style="flex:1">Accounts (who can login)</b><button class="btn" style="flex:0" onclick="accForm()">+ Add Account</button></div><div class="tw"><table><thead><tr><th>Name</th><th>Username</th><th>Type</th><th>Settings visible</th><th>Active</th><th></th></tr></thead><tbody>
- ${(D.accounts||[]).map(a=>`<tr><td>${esc(a.Name)}</td><td>${esc(a.Username)}</td><td><span class="tag p">${esc(a.Role)}</span></td><td>${a.Role==='Admin'?'Yes':esc(a.ShowSettings)}</td><td>${esc(a.Active)}</td><td><button class="btn s sm" onclick="accForm('${esc(a.Username)}')">Edit</button></td></tr>`).join('')}</tbody></table></div></div>`:''}`;
-}
-async function saveSet(){try{await call('saveSettings',{BusinessName:v('s_bn'),BusinessPhone:v('s_bp'),InvoicePrefix:v('s_ip'),BusinessAddress:v('s_ba'),InvoiceFooter:v('s_if'),Partners:v('s_pa'),Categories:v('s_ca')});await load();$('#bn').textContent=D.settings.BusinessName;toast('Saved')}catch(e){toast(e.message)}}
-async function savePk(){try{const list=v('s_pk').split('\n').map(l=>l.split(',').map(s=>s.trim())).filter(r=>r[0]).map(r=>({Package:r[0],Mbps:num(r[1])||'',Price:num(r[2])}));await call('savePackages',{list});await load();toast('Saved')}catch(e){toast(e.message)}}
-function accForm(un){
- const a=(D.accounts||[]).find(x=>x.Username===un)||{Role:'Staff',ShowSettings:'No',Active:'Yes'};
- modal(un?'Edit Account':'Add Account',`
- <label>Full Name (shown as "Entered by")</label><input id="a_nm" value="${esc(a.Name)}">
- <label>Username (for login)</label><input id="a_u" value="${esc(a.Username)}" ${un?'disabled':''} autocapitalize="off">
- <div class="row2"><div><label>Account Type</label><select id="a_r" onchange="accToggle()">${opts(['Admin','Staff'],a.Role)}</select></div><div><label>Active</label><select id="a_ac">${opts(['Yes','No'],a.Active)}</select></div></div>
- <div id="a_ss"><label>Is user ko Settings dikhani hain?</label><select id="a_s">${opts(['Yes','No'],a.ShowSettings)}</select></div>
- <label>${un?'New password (leave blank to keep same)':'Password (min 6 characters)'}</label><input id="a_p" type="password" autocomplete="new-password">
- <div class="hint" style="margin-top:8px">Admin: everything incl. delete &amp; accounts. Staff: add / edit entries (no delete, no accounts).</div>
- ${un&&un!==ME.Username?`<button class="btn d sm" style="margin-top:10px" onclick="delAcc('${esc(un)}')">Delete Account</button>`:''}`,
- async()=>{await act('saveAccount',{Username:un||v('a_u'),Name:v('a_nm'),Role:v('a_r'),ShowSettings:v('a_s'),Active:v('a_ac'),Password:v('a_p')},'Saved')});
- accToggle();
-}
-function accToggle(){$('#a_ss').style.display=v('a_r')==='Admin'?'none':'block'}
-function delAcc(u){if(confirm('Delete account '+u+'? Old entries keep the name.'))act('delAccount',{Username:u},'Deleted')}
-function accountForm(){
- modal('My Account',`<p><b>${esc(ME.Name)}</b> (${esc(ME.Username)}) - ${esc(ME.Role)}</p><label>Old password</label><input id="o_p" type="password"><label>New password (min 6)</label><input id="n_p" type="password"><label>Confirm new password</label><input id="n_p2" type="password">`,async()=>{
-  if(v('n_p')!==v('n_p2'))throw new Error('Passwords do not match');
-  await call('changePassword',{oldPassword:v('o_p'),newPassword:v('n_p')});closeM();toast('Password changed');
- },'Change Password');
-}
-</script>
 </body>
 </html>
