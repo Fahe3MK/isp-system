@@ -57,12 +57,15 @@ export const set = (path, data) => setDoc(doc(db, path), data, { merge: true });
 export const update = (path, data) => updateDoc(doc(db, path), data);
 export const remove = path => deleteDoc(doc(db, path));
 
-export async function importCustomers(rows) {
-  for (let i = 0; i < rows.length; i += 400) {
+// Security rules allow only ~20 document lookups per batch and each write costs 2,
+// so batches stay small (8 writes = 16 lookups).
+export async function importCustomers(rows, progress = () => {}) {
+  for (let i = 0; i < rows.length; i += 8) {
     const batch = writeBatch(db);
-    for (const r of rows.slice(i, i + 400))
+    for (const r of rows.slice(i, i + 8))
       batch.set(doc(collection(db, 'customers')), { ...r, createdBy: myUid(), createdAt: serverTimestamp() });
     await batch.commit();
+    progress(Math.min(i + 8, rows.length));
   }
 }
 
