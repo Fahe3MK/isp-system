@@ -45,6 +45,14 @@ dialog::backdrop{background:#0007}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#17202e;color:#fff;padding:9px 16px;border-radius:9px;display:none;max-width:92vw;z-index:9}
 dialog #toast{bottom:8px}
 #print{display:none}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.chip{border-radius:99px;padding:6px 13px;background:#fff}
+.chip.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.chip b{margin-left:4px}
+details.card{margin-bottom:10px}
+details summary{cursor:pointer}
+.days{font-weight:600}
+.days.due{color:var(--warn)}.days.expired{color:var(--bad)}.days.active{color:var(--ok)}
 .muted{color:var(--muted);font-size:13px;margin:4px 0 10px}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px}
 .grid2 .card h2{margin-top:0}
