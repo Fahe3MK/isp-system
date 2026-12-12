@@ -64,7 +64,7 @@ export function toCSV(rows) {
   return rows.map(r => r.map(cell).join(',')).join('\r\n');
 }
 
-export function parseCSV(text) {
+export function parseCSV(text, delim = ',') {
   const rows = []; let row = [], cell = '', q = false;
   text = text.replace(/^﻿/, '');
   for (let i = 0; i < text.length; i++) {
@@ -74,7 +74,7 @@ export function parseCSV(text) {
       else if (ch === '"') q = false;
       else cell += ch;
     } else if (ch === '"') q = true;
-    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === delim) { row.push(cell); cell = ''; }
     else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
     else if (ch !== '\r') cell += ch;
   }
@@ -105,3 +105,86 @@ export function mikrotikScript(customers, graceDays = 0, now = today()) {
   }
   return lines.join('\n') + '\n';
 }
+
+// ---------- date range / import helpers ----------
+export function monthBounds(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  return [`${ym}-01`, `${ym}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`];
+}
+
+export function detectDelimiter(text) {
+  const line = text.replace(/^﻿/, '').split(/\r?\n/).find(l => l.trim()) || '';
+  const best = [',', ';', '\t'].map(c => [c, line.split(c).length - 1]).sort((a, b) => b[1] - a[1])[0];
+  return best[1] ? best[0] : ',';
+}
+
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+// '' -> ''  |  unreadable -> null  |  else YYYY-MM-DD. Day comes first (12/03/2026 = 12 March).
+export function parseDate(v) {
+  const s = String(v ?? '').trim();
+  if (!s) return '';
+  let y, m, d, x;
+  if ((x = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/))) [y, m, d] = x.slice(1).map(Number);
+  else if ((x = s.match(/^(\d{1,2})[-/. ]+(\d{1,2})[-/. ]+(\d{2,4})/))) [d, m, y] = x.slice(1).map(Number);
+  else if ((x = s.match(/^(\d{1,2})[-/. ]*([A-Za-z]{3})[A-Za-z]*[-/. ,]*(\d{2,4})/))) { d = +x[1]; m = MONTHS[x[2].toLowerCase()]; y = +x[3]; }
+  else if (/^\d{5}$/.test(s)) return new Date(Date.UTC(1899, 11, 30) + Number(s) * 86400000).toISOString().slice(0, 10);
+  else return null;
+  if (y < 100) y += 2000;
+  const iso = `${y}-${pad(m || 0)}-${pad(d)}`;
+  return isDate(iso) ? iso : null;
+}
+
+export const parseNum = v => Math.round(Number(String(v ?? '').replace(/[^0-9.\-]/g, '')) || 0);
+
+const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const ALIASES = {
+  name: ['name', 'customer', 'customername', 'fullname', 'clientname', 'subscriber', 'subscribername', 'naam'],
+  phone: ['phone', 'mobile', 'mobileno', 'mobilenumber', 'contact', 'contactno', 'phoneno', 'phonenumber', 'cell', 'cellno', 'whatsapp'],
+  cnic: ['cnic', 'nic'],
+  address: ['address', 'location'],
+  area: ['area', 'zone', 'locality', 'block'],
+  pppoe: ['pppoe', 'pppoeusername', 'pppoeuser', 'username', 'userid', 'loginid', 'login', 'customerid'],
+  packageName: ['package', 'packagename', 'plan', 'planname', 'speed', 'bundle'],
+  fee: ['fee', 'monthlyfee', 'price', 'charges', 'rate', 'packageprice', 'packagefee', 'bill', 'monthlycharges'],
+  partner: ['partner', 'partnername', 'owner'],
+  expiry: ['expiry', 'expirydate', 'expire', 'expiration', 'renewal', 'renewaldate', 'joindate', 'joiningdate', 'validtill', 'validity', 'duedate', 'nextdue'],
+  balance: ['balance', 'due', 'dues', 'baqaya', 'remaining', 'arrears', 'outstanding', 'pending']
+};
+
+export function mapHeaders(head) {
+  const map = {};
+  head.forEach((h, i) => {
+    const n = norm(h);
+    for (const [key, list] of Object.entries(ALIASES)) if (!(key in map) && list.includes(n)) { map[key] = i; break; }
+  });
+  return map;
+}
+
+// text (CSV / TSV / pasted from Sheets) -> { good: [customers], bad: [{line, why, row}], mapping, head }
+export function buildImport(text, { partners, existing = [], defaultPartner }) {
+  const rows = parseCSV(text, detectDelimiter(text));
+  if (rows.length < 2) return { error: 'File mein header (pehli row) aur kam az kam 1 customer hona chahiye.' };
+  const head = rows[0].map(x => x.trim()), map = mapHeaders(head);
+  if (!('name' in map)) return { error: 'Name ka column nahi mila. Pehli row mein "Name" ya "Customer Name" likha hona chahiye. Aap ki file ke columns: ' + head.join(' | ') };
+  const seen = new Set(existing.map(x => String(x).toLowerCase()));
+  const pick = (r, k) => (k in map ? String(r[map[k]] ?? '').trim() : '');
+  const good = [], bad = [];
+  let partnerGuess = 0;
+  rows.slice(1).forEach((r, i) => {
+    const line = i + 2, fail = why => bad.push({ line, why, row: r });
+    const name = pick(r, 'name');
+    if (!name) return fail('Name khali hai');
+    const raw = pick(r, 'expiry'), expiry = parseDate(raw);
+    if (expiry === null) return fail(`Date samajh nahi aayi: "${raw}" (DD/MM/YYYY ya YYYY-MM-DD likhein)`);
+    const pppoe = pick(r, 'pppoe'), key = pppoe.toLowerCase();
+    if (key && seen.has(key)) return fail(`PPPoE "${pppoe}" pehle se mojood hai`);
+    if (key) seen.add(key);
+    let partner = pick(r, 'partner');
+    const hit = partners.find(p => p.toLowerCase() === partner.toLowerCase());
+    if (hit) partner = hit; else { if (partner) partnerGuess++; partner = defaultPartner; }
+    good.push({ name, phone: pick(r, 'phone'), cnic: pick(r, 'cnic'), address: pick(r, 'address'), area: pick(r, 'area'), pppoe,
+      packageName: pick(r, 'packageName'), fee: parseNum(pick(r, 'fee')), partner, expiry, billDay: expiry ? Number(expiry.slice(8)) : 0,
+      balance: parseNum(pick(r, 'balance')), disconnected: false });
+  });
+  return { good, bad, head, partnerGuess, mapping: Object.entries(map).map(([k, i]) => `${k} ← ${head[i]}`) };
+  }
