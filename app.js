@@ -1,5 +1,5 @@
 import * as db from './db.js';
-import { today, isDate, statusOf, renewBase, addMonths, monthRange, partnerReport, toCSV, parseCSV, waNumber, mikrotikScript } from './logic.js';
+import { today, statusOf, renewBase, monthBounds, partnerReport, toCSV, buildImport, waNumber, mikrotikScript } from './logic.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -7,7 +7,8 @@ const rs = n => 'Rs ' + Math.round(n || 0).toLocaleString('en-PK');
 const CATS = ['Equipment', 'Fuel', 'Wire / Fiber', 'Router / ONU', 'Bandwidth', 'Salary', 'Rent', 'Electricity', 'Other'];
 const LABEL = { active: 'Active', due: 'Expiring', expired: 'Expired', off: 'Disconnected' };
 
-const S = { me: null, page: 'dashboard', month: today().slice(0, 7), q: '', filter: '', fPartner: '',
+const S = { me: null, page: 'dashboard', from: monthBounds(today().slice(0, 7))[0], to: monthBounds(today().slice(0, 7))[1],
+  r: { q: '', partner: '', method: '', by: '', type: 'payment' }, paste: '', q: '', filter: '', fPartner: '',
   customers: [], packages: [], txns: [], expenses: [], complaints: [], users: [], settings: {} };
 let unsubs = [], monthUnsubs = [];
 
@@ -17,10 +18,11 @@ const partners = () => S.settings.partners?.length ? S.settings.partners : ['Raf
 const business = () => S.settings.business || 'ISP Manager';
 
 function toast(msg) {
-  const t = $('#toast');
+  document.getElementById('toast')?.remove();      // always rebuilt, so a form reset can never delete it
+  const t = document.createElement('div');
+  t.id = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; t.style.display = 'block';
   ($('#dlg').open ? $('#dlg') : document.body).appendChild(t);
-  t.textContent = msg; t.style.display = 'block';
-  clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 4000);
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.remove(), 4000);
 }
 const fail = e => { console.error(e); toast(e.code === 'permission-denied' ? 'Permission nahi hai (rules check karein).' : e.message); };
 
@@ -39,6 +41,7 @@ const field = ({ name, label, type = 'text', value = '', options, full, required
     const [v, t] = Array.isArray(o) ? o : [o, o];
     return `<option value="${h(v)}" ${String(v) === String(value) ? 'selected' : ''}>${h(t)}</option>`;
   }).join('')}</select></label>`;
+  if (type === 'pick') return `<label class="${cls}">${h(label)}<input list="dl-${name}" ${attr} value="${h(value)}" autocomplete="off"><datalist id="dl-${name}">${options.map(o => `<option value="${h(o)}">`).join('')}</datalist></label>`;
   return `<label class="${cls}">${h(label)}<input type="${type}" ${attr} value="${h(value)}" ${min != null ? `min="${min}"` : ''}></label>`;
 };
 
@@ -176,7 +179,7 @@ function customerRows(list) {
       <td>${h(c.packageName)}<small>${rs(c.fee)}</small></td><td>${h(c.expiry || '-')}<br><span class="tag ${s}">${LABEL[s]}</span></td>
       <td>${rs(c.balance)}</td><td>${h(c.partner)}</td>
       <td class="acts">${btn('pay', c.id, 'Pay', 'primary')} ${btn('renew', c.id, 'Renew')} ${btn('wa', c.id, 'WhatsApp')} ${btn('history', c.id, 'History')} ${btn('edit', c.id, 'Edit')}${isAdmin() ? ' ' + btn('delCustomer', c.id, 'Delete', 'danger') : ''}</td></tr>`;
-  }), 'cards');
+  }), 'cards cust');
 }
 
 function filtered() {
@@ -190,17 +193,60 @@ function filtered() {
 
 const live = () => S.txns.filter(t => !t.voided);
 const sum = (list, k = 'amount') => list.reduce((n, x) => n + (x[k] || 0), 0);
+const rangeText = () => (S.from === S.to ? S.from : `${S.from} se ${S.to}`);
+
+function recoveryView() {
+  const f = S.r, q = f.q.trim().toLowerCase();
+  const base = S.txns.filter(t =>
+    (!f.partner || (t.partner || 'Unassigned') === f.partner) &&
+    (!f.by || t.enteredBy === f.by) &&
+    (!f.method || (t.type === 'payment' && t.method === f.method)) &&
+    (!q || `${t.customerName} ${t.no} ${t.note || ''}`.toLowerCase().includes(q)));
+  const items = base.filter(t => f.type === 'all' || t.type === f.type)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.no.localeCompare(a.no));
+  const pays = base.filter(t => t.type === 'payment' && !t.voided);
+  const bills = base.filter(t => t.type === 'bill' && !t.voided);
+  const total = sum(pays);
+  const split = (title, keyOf, seed = []) => {
+    const m = new Map(seed.map(k => [k, { n: 0, amt: 0 }]));
+    pays.forEach(t => { const k = keyOf(t) || '-', o = m.get(k) || { n: 0, amt: 0 }; o.n++; o.amt += t.amount; m.set(k, o); });
+    return `<div class="card"><h2>${title}</h2>${table(['Name', 'Receipts', 'Amount', '%'], [...m].map(([k, o]) =>
+      `<tr><td>${h(k)}</td><td>${o.n}</td><td>${rs(o.amt)}</td><td>${total ? Math.round(o.amt * 100 / total) : 0}%</td></tr>`))}</div>`;
+  };
+  return {
+    items,
+    sum: `<div class="stats">${stat('Total recovery', rs(total))}${stat('Receipts', pays.length)}${stat('Discount', rs(sum(pays, 'discount')))}${stat('Invoices (billed)', rs(sum(bills)))}</div>
+      <div class="grid2">${split('Partner wise recovery', t => t.partner || 'Unassigned', partners())}${split('Kis ne wasool kiya', t => t.enteredBy)}${split('Method wise', t => t.method)}</div>`,
+    list: table(['No', 'Date', 'Customer', 'Amount', 'Partner', 'Entered by', ''], items.map(t =>
+      `<tr class="${t.voided ? 'void' : ''}"><td>${h(t.no)}</td><td>${h(t.date)}</td><td>${h(t.customerName)}</td><td>${rs(t.amount)}<small>${h(t.type === 'bill' ? 'Invoice' : t.method)}${t.discount ? ' · discount ' + rs(t.discount) : ''}</small></td>
+      <td>${h(t.partner)}</td><td>${h(t.enteredBy)}</td><td>${btn('slip', t.id, 'View')}${isAdmin() && !t.voided ? ' ' + btn('void', t.id, 'Void', 'danger') : ''}</td></tr>`))
+  };
+}
+function refreshRecovery() {
+  const v = recoveryView();
+  $('#rsum').innerHTML = v.sum; $('#rlist').innerHTML = v.list;
+}
+function setPreset(p) {
+  const t = today();
+  if (p === 'today') [S.from, S.to] = [t, t];
+  else if (p === 'month') [S.from, S.to] = monthBounds(t.slice(0, 7));
+  else if (p === 'last') {
+    const [y, m] = t.split('-').map(Number);
+    [S.from, S.to] = monthBounds(new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7));
+  }
+  watchDates();
+}
 
 const pages = {
   dashboard() {
     const by = s => S.customers.filter(c => statusOf(c) === s);
     const pays = live().filter(t => t.type === 'payment');
     const attention = S.customers.filter(c => ['due', 'expired'].includes(statusOf(c))).sort((a, b) => (b.expiry || '').localeCompare(a.expiry || ''));
-    return `<div class="stats">${stat('Customers', S.customers.length)}${stat('Active', by('active').length + by('due').length)}
+    return `<p class="muted">Dates: ${rangeText()} (upar se badal sakte hain)</p><div class="stats">${stat('Customers', S.customers.length)}${stat('Active', by('active').length + by('due').length)}
       ${stat('Expiring (3 din)', by('due').length)}${stat('Expired', by('expired').length)}
       ${stat('Total baqaya', rs(S.customers.reduce((n, c) => n + Math.max(c.balance || 0, 0), 0)))}
       ${stat('Aaj ki recovery', rs(sum(pays.filter(t => t.date === today()))))}
-      ${stat('Recovery ' + S.month, rs(sum(pays)))}${stat('Kharcha ' + S.month, rs(sum(S.expenses)))}</div>
+      ${stat('Recovery (dates)', rs(sum(pays)))}${stat('Kharcha (dates)', rs(sum(S.expenses)))}</div>
       <h2>Expiring / expired</h2><div class="wrap">${customerRows(attention.slice(0, 50))}</div>`;
   },
   customers() {
@@ -211,13 +257,20 @@ const pages = {
       <div class="wrap" id="list">${customerRows(filtered())}</div>`;
   },
   recovery() {
-    return `<div class="bar"><button data-act="exportTxns">Export CSV</button><b>Received: ${rs(sum(live().filter(t => t.type === 'payment')))}</b><span>Billed: ${rs(sum(live().filter(t => t.type === 'bill')))}</span></div>
-      <div class="wrap">${table(['No', 'Date', 'Customer', 'Amount', 'Partner', 'Entered by', ''], [...S.txns].reverse().map(t =>
-      `<tr class="${t.voided ? 'void' : ''}"><td>${h(t.no)}</td><td>${h(t.date)}</td><td>${h(t.customerName)}</td><td>${rs(t.amount)}<small>${h(t.type === 'bill' ? 'Invoice' : t.method)}</small></td>
-      <td>${h(t.partner)}</td><td>${h(t.enteredBy)}</td><td>${btn('slip', t.id, 'View')}${isAdmin() && !t.voided ? ' ' + btn('void', t.id, 'Void', 'danger') : ''}</td></tr>`))}</div>`;
+    const v = recoveryView(), f = S.r;
+    const opt = (list, cur) => list.map(([val, t]) => `<option value="${h(val)}" ${cur === val ? 'selected' : ''}>${h(t)}</option>`).join('');
+    const who = [...new Set(S.txns.map(t => t.enteredBy).filter(Boolean))].sort().map(x => [x, x]);
+    return `<p class="muted">Dates: ${rangeText()} (upar se badal sakte hain)</p>
+      <div class="bar"><button class="primary" data-act="newRecovery">+ Recovery</button><button data-act="exportTxns">Export CSV</button></div>
+      <div class="bar"><input type="search" id="rq" placeholder="Customer ya receipt no…" value="${h(f.q)}">
+        <select id="rtype">${opt([['payment', 'Recovery (receipts)'], ['bill', 'Invoices'], ['all', 'Sab']], f.type)}</select>
+        <select id="rpartner">${opt([['', 'All partners'], ...partners().map(p => [p, p]), ['Unassigned', 'Unassigned']], f.partner)}</select>
+        <select id="rmethod">${opt([['', 'All methods'], ...['Cash', 'Easypaisa', 'JazzCash', 'Bank', 'Other'].map(x => [x, x])], f.method)}</select>
+        <select id="rby">${opt([['', 'All users'], ...who], f.by)}</select></div>
+      <div id="rsum">${v.sum}</div><h2>Entries</h2><div class="wrap" id="rlist">${v.list}</div>`;
   },
   expenses() {
-    return `<div class="bar"><button class="primary" data-act="newExpense">+ Expense</button><button data-act="exportExpenses">Export CSV</button><b>Total: ${rs(sum(S.expenses))}</b></div>
+    return `<p class="muted">Dates: ${rangeText()}</p><div class="bar"><button class="primary" data-act="newExpense">+ Expense</button><button data-act="exportExpenses">Export CSV</button><b>Total: ${rs(sum(S.expenses))}</b></div>
       <div class="stats">${CATS.map(c => [c, sum(S.expenses.filter(e => e.category === c))]).filter(x => x[1]).map(([c, v]) => stat(c, rs(v))).join('')}</div>
       <h2>Entries</h2><div class="wrap">${table(['Date', 'Category', 'Detail', 'Amount', 'Partner', 'Entered by', ''], [...S.expenses].reverse().map(e =>
       `<tr><td>${h(e.date)}</td><td>${h(e.category)}</td><td>${h(e.detail)}</td><td>${rs(e.amount)}</td><td>${h(e.partner)}</td><td>${h(e.enteredBy)}</td><td>${isAdmin() ? btn('delExpense', e.id, 'Delete', 'danger') : ''}</td></tr>`))}</div>`;
@@ -231,7 +284,7 @@ const pages = {
   },
   reports() {
     const rows = partnerReport(partners(), S.customers, S.txns, S.expenses);
-    return `<div class="bar"><button data-act="exportReport">Export CSV</button></div><div class="wrap">${table(
+    return `<p class="muted">Dates: ${rangeText()}</p><div class="bar"><button data-act="exportReport">Export CSV</button></div><div class="wrap">${table(
       ['Partner', 'Users', 'Active now', 'Package total', 'Billed', 'Received', 'Expense', 'Net'],
       rows.map(r => `<tr><td><b>${h(r.name)}</b></td><td>${r.users}</td><td>${r.active}</td><td>${rs(r.packageTotal)}</td><td>${rs(r.billed)}</td><td>${rs(r.received)}</td><td>${rs(r.expense)}</td><td><b>${rs(r.net)}</b></td></tr>`))}</div>
       <p>Net = Received − Expense. "Shared" kharcha partners mein barabar taqseem hota hai.</p>`;
@@ -239,8 +292,11 @@ const pages = {
   tools() {
     return `<div class="card"><h2>MikroTik script</h2><p>Expired users disable, paid users enable. File Router mein upload karke <code>/import file-name=isp-sync.rsc</code> chalayein.</p>
       <div class="bar"><label>Grace days <input id="grace" type="number" min="0" value="0"></label><button class="primary" data-act="mikrotik">Download .rsc</button></div></div>
-      ${isAdmin() ? `<div class="card"><h2>Import customers (CSV)</h2><p>Columns: name, phone, address, area, pppoe, package, fee, partner, expiry (YYYY-MM-DD), balance</p>
-      <div class="bar"><button data-act="template">Template</button><input type="file" id="csv" accept=".csv"></div></div>
+      ${isAdmin() ? `<div class="card"><h2>Import customers (CSV ya Excel/Sheet se paste)</h2>
+      <p>Pehli row mein column ke naam likhein: Name, Phone, Address, Area, PPPoE, Package, Fee, Partner, Expiry, Balance. Date DD/MM/YYYY ya YYYY-MM-DD. Excel mein <b>Save as CSV</b>. Import se pehle check screen aati hai.</p>
+      <div class="bar"><button data-act="template">Template</button><input type="file" id="csv" accept=".csv,.tsv,.txt"></div>
+      <label>Ya Excel / Google Sheet ka data (header ke sath) yahan paste karein<textarea id="paste" rows="4">${h(S.paste)}</textarea></label>
+      <p><button data-act="importPaste">Paste kiya hua check karein</button></p></div>
       <div class="card"><h2>Backup</h2><button data-act="backup">Download full backup (JSON)</button></div>` : ''}
       <div class="card"><h2>My password</h2><button data-act="password">Change password</button></div>`;
   },
@@ -324,11 +380,36 @@ const actions = {
   ], d => db.changePassword(d.old, d.next)),
   exportCustomers: () => download('customers.csv', toCSV([['name', 'phone', 'address', 'area', 'pppoe', 'package', 'fee', 'partner', 'expiry', 'balance', 'status'],
     ...filtered().map(c => [c.name, c.phone, c.address, c.area, c.pppoe, c.packageName, c.fee, c.partner, c.expiry, c.balance, LABEL[statusOf(c)]])])),
-  exportTxns: () => download(`recovery-${S.month}.csv`, toCSV([['No', 'Type', 'Date', 'Customer', 'Amount', 'Discount', 'Method', 'Partner', 'Entered by', 'Void'],
-    ...S.txns.map(t => [t.no, t.type, t.date, t.customerName, t.amount, t.discount, t.method, t.partner, t.enteredBy, t.voided ? 'VOID' : ''])])),
-  exportExpenses: () => download(`expenses-${S.month}.csv`, toCSV([['Date', 'Category', 'Detail', 'Amount', 'Partner', 'Entered by'],
+  exportTxns: () => download(`recovery-${S.from}_${S.to}.csv`, toCSV([['No', 'Type', 'Date', 'Customer', 'Amount', 'Discount', 'Method', 'Partner', 'Entered by', 'Note', 'Void'],
+    ...recoveryView().items.map(t => [t.no, t.type, t.date, t.customerName, t.amount, t.discount, t.method, t.partner, t.enteredBy, t.note, t.voided ? 'VOID' : ''])])),
+  newRecovery: () => {
+    const sorted = [...S.customers].sort((x, y) => x.name.localeCompare(y.name)), byLabel = new Map();
+    for (const c of sorted) {
+      let label = `${c.name}${c.pppoe ? ' — ' + c.pppoe : c.phone ? ' — ' + c.phone : ''}`, n = 1;
+      while (byLabel.has(label)) label = `${c.name} — ${c.pppoe || c.phone || ''} #${++n}`;
+      byLabel.set(label, c);
+    }
+    const d = form('New recovery', [
+      { name: 'customer', label: 'Customer (naam ya PPPoE likhein, list se chunein)', type: 'pick', options: [...byLabel.keys()], full: true, required: true },
+      { name: 'amount', label: 'Amount received', type: 'number', min: 0, value: 0, required: true },
+      { name: 'discount', label: 'Discount', type: 'number', min: 0, value: 0 },
+      { name: 'method', label: 'Method', type: 'select', options: ['Cash', 'Easypaisa', 'JazzCash', 'Bank', 'Other'] },
+      { name: 'date', label: 'Date', type: 'date', value: today(), required: true },
+      { name: 'note', label: 'Note', full: true }, byField()
+    ], async x => {
+      const c = byLabel.get(x.customer);
+      if (!c) throw new Error('Customer list mein se chunein.');
+      if (x.amount <= 0 && x.discount <= 0) throw new Error('Amount likhein.');
+      const made = await db.postEntry(c.id, { date: x.date, enteredBy: x.enteredBy, renew: null, pay: { amount: x.amount, discount: x.discount, method: x.method, note: x.note } });
+      setTimeout(() => showSlip(made[0]), 0);
+    });
+    const f = $('form', d);
+    f.elements.customer.oninput = e => { const c = byLabel.get(e.target.value); if (c) f.elements.amount.value = Math.max(c.balance || 0, 0); };
+  },
+  importPaste: () => { if (!S.paste.trim()) return toast('Pehle data paste karein.'); startImport(S.paste); },
+  exportExpenses: () => download(`expenses-${S.from}_${S.to}.csv`, toCSV([['Date', 'Category', 'Detail', 'Amount', 'Partner', 'Entered by'],
     ...S.expenses.map(e => [e.date, e.category, e.detail, e.amount, e.partner, e.enteredBy])])),
-  exportReport: () => download(`report-${S.month}.csv`, toCSV([['Partner', 'Users', 'Active now', 'Package total', 'Billed', 'Received', 'Expense', 'Net'],
+  exportReport: () => download(`report-${S.from}_${S.to}.csv`, toCSV([['Partner', 'Users', 'Active now', 'Package total', 'Billed', 'Received', 'Expense', 'Net'],
     ...partnerReport(partners(), S.customers, S.txns, S.expenses).map(r => [r.name, r.users, r.active, r.packageTotal, r.billed, r.received, Math.round(r.expense), Math.round(r.net)])])),
   mikrotik: () => download('isp-sync.rsc', mikrotikScript(S.customers, Number($('#grace').value) || 0), 'text/plain'),
   template: () => download('customers-template.csv', toCSV([['name', 'phone', 'address', 'area', 'pppoe', 'package', 'fee', 'partner', 'expiry', 'balance'],
@@ -340,35 +421,62 @@ const actions = {
   }
 };
 
-async function importFile(file) {
-  const [head, ...rows] = parseCSV(await file.text());
-  const keys = head.map(x => x.trim().toLowerCase());
-  const seen = new Set(S.customers.map(c => c.pppoe?.toLowerCase()).filter(Boolean));
-  const good = [], bad = [];
-  rows.forEach((r, i) => {
-    const o = Object.fromEntries(keys.map((k, j) => [k, (r[j] || '').trim()]));
-    const user = (o.pppoe || '').toLowerCase();
-    if (!o.name || (o.expiry && !isDate(o.expiry)) || (user && seen.has(user))) return bad.push(i + 2);
-    if (user) seen.add(user);
-    good.push({ name: o.name, phone: o.phone || '', cnic: '', address: o.address || '', area: o.area || '', pppoe: o.pppoe || '', packageName: o.package || '',
-      fee: Math.round(Number(o.fee) || 0), partner: o.partner || partners()[0], expiry: o.expiry || '', billDay: o.expiry ? Number(o.expiry.slice(8)) : 0,
-      balance: Math.round(Number(o.balance) || 0), disconnected: false, enteredBy: S.me.name });
-  });
-  if (!confirm(`${good.length} customers import honge.${bad.length ? ` Skip rows (naam/date galat ya duplicate): ${bad.join(', ')}` : ''}`)) return;
-  await db.importCustomers(good);
-  toast('Import ho gaya');
+async function readText(file) {
+  const buf = await file.arrayBuffer(), u = new Uint8Array(buf);
+  if (u[0] === 0xFF && u[1] === 0xFE) return new TextDecoder('utf-16le').decode(buf);
+  if (u[0] === 0xFE && u[1] === 0xFF) return new TextDecoder('utf-16be').decode(buf);
+  return new TextDecoder('utf-8').decode(buf);
+}
+
+function startImport(text) {
+  const d = $('#dlg'), existing = S.customers.map(c => c.pppoe).filter(Boolean);
+  const show = dp => {
+    const res = buildImport(text, { partners: partners(), existing, defaultPartner: dp });
+    if (res.error) {
+      d.innerHTML = `<h2>Import nahi ho saka</h2><p>${h(res.error)}</p><p><button id="close">Close</button></p>`;
+      $('#close').onclick = () => d.close();
+      return;
+    }
+    d.innerHTML = `<h2>Import check</h2>
+      <p><b>${res.good.length}</b> customers import honge, <b>${res.bad.length}</b> rows skip hongi.</p>
+      <p style="font-size:13px;color:var(--muted)">Columns: ${res.mapping.map(h).join(' · ')}</p>
+      ${res.partnerGuess ? `<p>${res.partnerGuess} rows ka partner naam Settings se match nahi hua; unhe neeche wale partner par daala jayega.</p>` : ''}
+      <label>Default partner<select id="dp">${partners().map(p => `<option ${p === dp ? 'selected' : ''}>${h(p)}</option>`).join('')}</select></label>
+      ${res.bad.length ? `<h2>Skip hone wali rows</h2><div class="wrap" style="max-height:180px;overflow:auto">${table(['Row', 'Wajah'], res.bad.slice(0, 50).map(b => `<tr><td>${b.line}</td><td style="white-space:normal">${h(b.why)}</td></tr>`))}</div>
+        ${res.bad.length > 50 ? `<p>…aur ${res.bad.length - 50} rows.</p>` : ''}<p><button id="dlBad">Skip rows CSV mein download</button></p>` : ''}
+      <p id="prog"></p><div class="bar"><button class="primary" id="go" ${res.good.length ? '' : 'disabled'}>${res.good.length} customers import karein</button><button id="close">Cancel</button></div>`;
+    $('#close').onclick = () => d.close();
+    $('#dp').onchange = e => show(e.target.value);
+    const dl = $('#dlBad');
+    if (dl) dl.onclick = () => download('skipped-rows.csv', toCSV([[...res.head, 'Wajah'], ...res.bad.map(b => [...b.row, b.why])]));
+    $('#go').onclick = async () => {
+      const go = $('#go'); go.disabled = true;
+      let done = 0;
+      try {
+        if (!navigator.onLine) throw new Error('Internet nahi hai.');
+        const rows = res.good.map(r => ({ ...r, enteredBy: S.me.name }));
+        await db.importCustomers(rows, n => { done = n; $('#prog').textContent = `${n} / ${rows.length} ho gaye…`; });
+        S.paste = ''; d.close(); toast(`${rows.length} customers import ho gaye`); render();
+      } catch (e) {
+        go.disabled = false;
+        fail(new Error(`${done} customers ho chuke, phir error: ${e.code === 'permission-denied' ? 'Permission nahi hai' : e.message}. Dobara import se pehle Customers list dekh lein.`));
+      }
+    };
+  };
+  show(partners()[0]);
+  if (!d.open) d.showModal();
 }
 
 // ---------- shell ----------
 function render() {
   if (!S.me) return;
-  const focused = document.activeElement?.id === 'q';
+  const fid = ['q', 'rq', 'paste'].includes(document.activeElement?.id) ? document.activeElement.id : null;
   const tabs = ['dashboard', 'customers', 'recovery', 'expenses', 'complaints', 'reports', 'tools', ...(canSettings() ? ['settings'] : [])];
   if (!tabs.includes(S.page)) S.page = 'dashboard';
-  $('#app').innerHTML = `<header><b>${h(business())}</b><input type="month" id="month" value="${S.month}"><span>${h(S.me.name)}</span><button data-act="logout">Logout</button></header>
+  $('#app').innerHTML = `<header><b>${h(business())}</b><input type="date" id="from" value="${S.from}"><input type="date" id="to" value="${S.to}"><select id="preset"><option value="">Quick</option><option value="today">Aaj</option><option value="month">Is mahine</option><option value="last">Pichla mahina</option></select><span>${h(S.me.name)}</span><button data-act="logout">Logout</button></header>
     <nav>${tabs.map(t => `<button data-page="${t}" class="${t === S.page ? 'on' : ''}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</nav>
     <main>${pages[S.page]()}</main>`;
-  if (focused && $('#q')) { $('#q').focus(); $('#q').setSelectionRange(S.q.length, S.q.length); }
+  if (fid && $('#' + fid)) { const el = $('#' + fid); el.focus(); el.setSelectionRange?.(el.value.length, el.value.length); }
 }
 
 $('#app').addEventListener('click', async e => {
@@ -383,22 +491,32 @@ $('#app').addEventListener('click', async e => {
 });
 $('#app').addEventListener('input', e => {
   if (e.target.id === 'q') { S.q = e.target.value; $('#list').innerHTML = customerRows(filtered()); }
+  if (e.target.id === 'rq') { S.r.q = e.target.value; refreshRecovery(); }
+  if (e.target.id === 'paste') S.paste = e.target.value;
 });
 $('#app').addEventListener('change', async e => {
   const { id, value } = e.target;
   if (id === 'filter' || id === 'fPartner') { S[id] = value; $('#list').innerHTML = customerRows(filtered()); }
-  if (id === 'month' && value) { S.month = value; watchMonth(); }
-  if (id === 'csv' && e.target.files[0]) try { await importFile(e.target.files[0]); } catch (err) { fail(err); }
+  const rkey = { rtype: 'type', rpartner: 'partner', rmethod: 'method', rby: 'by' }[id];
+  if (rkey) { S.r[rkey] = value; refreshRecovery(); }
+  if ((id === 'from' || id === 'to') && value) {
+    S[id] = value;
+    if (S.from > S.to) { if (id === 'from') S.to = S.from; else S.from = S.to; }
+    watchDates();
+  }
+  if (id === 'preset' && value) setPreset(value);
+  if (id === 'csv' && e.target.files[0]) {
+    try { const text = await readText(e.target.files[0]); e.target.value = ''; startImport(text); } catch (err) { fail(err); }
+  }
 });
 
 const bind = key => data => { S[key] = data; render(); };
 
-function watchMonth() {
+function watchDates() {
   monthUnsubs.forEach(u => u());
-  const [from, to] = monthRange(S.month);
   S.txns = []; S.expenses = [];
   render();
-  monthUnsubs = ['txns', 'expenses'].map(c => db.watchRange(c, from, to, bind(c), fail));
+  monthUnsubs = ['txns', 'expenses'].map(c => db.watchRange(c, S.from, S.to, bind(c), fail));
 }
 
 function stop() { [...unsubs, ...monthUnsubs].forEach(u => u()); unsubs = []; monthUnsubs = []; }
@@ -434,7 +552,7 @@ function start() {
           db.watchDoc('settings/main', s => { S.settings = s || {}; render(); }, fail),
           ...(isAdmin() ? [db.watchAll('users', bind('users'), fail)] : [])
         ];
-        watchMonth();
+        watchDates();
       } else render();
     }, fail);
   });
