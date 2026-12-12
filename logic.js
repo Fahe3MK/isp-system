@@ -148,7 +148,11 @@ const ALIASES = {
   fee: ['fee', 'monthlyfee', 'price', 'charges', 'rate', 'packageprice', 'packagefee', 'bill', 'monthlycharges'],
   partner: ['partner', 'partnername', 'owner'],
   expiry: ['expiry', 'expirydate', 'expire', 'expiration', 'renewal', 'renewaldate', 'joindate', 'joiningdate', 'validtill', 'validity', 'duedate', 'nextdue'],
-  balance: ['balance', 'due', 'dues', 'baqaya', 'remaining', 'arrears', 'outstanding', 'pending']
+  balance: ['balance', 'due', 'dues', 'baqaya', 'remaining', 'arrears', 'outstanding', 'pending'],
+  connType: ['connection', 'connectiontype', 'conntype', 'linktype'],
+  device: ['onu', 'onuserial', 'onusn', 'mac', 'macaddress', 'serial', 'serialno', 'device', 'ip', 'ipaddress', 'routermac'],
+  installDate: ['installdate', 'installationdate', 'installed', 'installedon'],
+  note: ['note', 'notes', 'remark', 'remarks', 'comment', 'comments']
 };
 
 export function mapHeaders(head) {
@@ -184,7 +188,79 @@ export function buildImport(text, { partners, existing = [], defaultPartner }) {
     if (hit) partner = hit; else { if (partner) partnerGuess++; partner = defaultPartner; }
     good.push({ name, phone: pick(r, 'phone'), cnic: pick(r, 'cnic'), address: pick(r, 'address'), area: pick(r, 'area'), pppoe,
       packageName: pick(r, 'packageName'), fee: parseNum(pick(r, 'fee')), partner, expiry, billDay: expiry ? Number(expiry.slice(8)) : 0,
-      balance: parseNum(pick(r, 'balance')), disconnected: false });
+      balance: parseNum(pick(r, 'balance')), disconnected: false, connType: pick(r, 'connType'), device: pick(r, 'device'),
+      installDate: parseDate(pick(r, 'installDate')) || '', note: pick(r, 'note') });
   });
   return { good, bad, head, partnerGuess, mapping: Object.entries(map).map(([k, i]) => `${k} ← ${head[i]}`) };
+}
+
+// ---------- customer list helpers ----------
+export const daysLeft = (c, now = today()) => (c.expiry ? daysBetween(now, c.expiry) : null);
+
+export function expiryText(c, now = today()) {
+  const d = daysLeft(c, now);
+  if (d === null) return 'Expiry nahi';
+  if (d > 0) return `${d} din baqi`;
+  if (d === 0) return 'Aaj expire';
+  return `${-d} din se expired`;
+}
+
+// when: '' | expired | today | d3 d7 d15 d30 (0..N days ahead) | upto7 (expired + next 7 days) | month | nodate
+// Disconnected customers are not "due", so they never match a date window.
+function inWhen(c, when, now) {
+  if (!when) return true;
+  if (when === 'nodate') return !c.expiry;
+  if (c.disconnected || !c.expiry) return false;
+  const d = daysBetween(now, c.expiry);
+  if (when === 'expired') return d < 0;
+  if (when === 'today') return d === 0;
+  if (when === 'upto7') return d <= 7;
+  if (when === 'month') return c.expiry.slice(0, 7) === now.slice(0, 7);
+  const n = Number(when.slice(1));
+  return d >= 0 && d <= n;
+}
+
+// f: { q, partner, pkg, area, status, when }   status: running | due | expired | off | balance
+export function filterCustomers(list, f = {}, now = today()) {
+  const q = (f.q || '').trim().toLowerCase();
+  return list.filter(c =>
+    (!q || [c.name, c.phone, c.pppoe, c.area, c.address, c.packageName, c.device].join(' ').toLowerCase().includes(q)) &&
+    (!f.partner || c.partner === f.partner) &&
+    (!f.pkg || (f.pkg === '__none' ? !c.packageName : c.packageName === f.pkg)) &&
+    (!f.area || (f.area === '__none' ? !c.area : c.area === f.area)) &&
+    (!f.status || (f.status === 'balance' ? (c.balance || 0) > 0
+      : f.status === 'running' ? ['active', 'due'].includes(statusOf(c, now)) : statusOf(c, now) === f.status)) &&
+    inWhen(c, f.when, now));
+}
+
+export function sortCustomers(list, key = 'name') {
+  const byName = (a, b) => (a.name || '').localeCompare(b.name || '');
+  const by = {
+    name: byName,
+    expiry: (a, b) => (a.expiry || '9999').localeCompare(b.expiry || '9999') || byName(a, b),
+    balance: (a, b) => (b.balance || 0) - (a.balance || 0) || byName(a, b),
+    pkg: (a, b) => (a.packageName || '~').localeCompare(b.packageName || '~') || byName(a, b)
+  };
+  return [...list].sort(by[key] || byName);
+}
+
+// Customers grouped by package / area etc.
+export function groupSummary(customers, keyOf, names = [], now = today()) {
+  const blank = () => ({ total: 0, active: 0, due: 0, expired: 0, off: 0, monthly: 0, baqaya: 0 });
+  const m = new Map(names.map(n => [n, blank()]));
+  for (const c of customers) {
+    const k = keyOf(c) || '';
+    if (!m.has(k)) m.set(k, blank());
+    const o = m.get(k), s = statusOf(c, now);
+    o.total++;
+    if (s === 'active' || s === 'due') { o.active++; o.monthly += c.fee || 0; }
+    if (s === 'due') o.due++;
+    if (s === 'expired') o.expired++;
+    if (s === 'off') o.off++;
+    o.baqaya += Math.max(c.balance || 0, 0);
   }
+  return [...m].map(([key, o]) => ({ key, ...o })).sort((a, b) => b.total - a.total || a.key.localeCompare(b.key));
+}
+
+export const DEFAULT_REMINDER = 'Assalam o Alaikum {name}, aap ka internet package ({package}) {status}. Expiry: {expiry}. Monthly: {fee}, baqaya: {balance}. Shukriya — {business}';
+export const fillTemplate = (tpl, v) => String(tpl).replace(/\{(\w+)\}/g, (m, k) => (k in v ? v[k] : m));
