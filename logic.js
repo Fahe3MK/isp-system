@@ -161,7 +161,8 @@ const ALIASES = {
   device: ['onu', 'onuserial', 'onusn', 'mac', 'macaddress', 'serial', 'serialno', 'device', 'ip', 'ipaddress', 'routermac'],
   installDate: ['installdate', 'installationdate', 'installed', 'installedon'],
   note: ['note', 'notes', 'remark', 'remarks', 'comment', 'comments'],
-  email: ['email', 'emailaddress', 'mail', 'emailid']
+  email: ['email', 'emailaddress', 'mail', 'emailid'],
+  serial: ['sr', 'srno', 'sno', 'no', 'customerno', 'custno', 'customerserial', 'cno', 'sr#', 'serialnumber']
 };
 
 export function mapHeaders(head) {
@@ -198,7 +199,7 @@ export function buildImport(text, { partners, existing = [], defaultPartner }) {
     good.push({ name, phone: pick(r, 'phone'), cnic: pick(r, 'cnic'), address: pick(r, 'address'), area: pick(r, 'area'), pppoe,
       packageName: pick(r, 'packageName'), fee: parseNum(pick(r, 'fee')), partner, expiry, billDay: expiry ? Number(expiry.slice(8)) : 0,
       balance: parseNum(pick(r, 'balance')), disconnected: false, connType: pick(r, 'connType'), device: pick(r, 'device'),
-      installDate: parseDate(pick(r, 'installDate')) || '', note: pick(r, 'note'), email: pick(r, 'email') });
+      installDate: parseDate(pick(r, 'installDate')) || '', note: pick(r, 'note'), email: pick(r, 'email'), serial: parseNum(pick(r, 'serial')) });
   });
   return { good, bad, head, partnerGuess, mapping: Object.entries(map).map(([k, i]) => `${k} ← ${head[i]}`) };
 }
@@ -234,7 +235,7 @@ function inWhen(c, when, now, hour) {
 export function filterCustomers(list, f = {}, now = today(), hour = nowHour()) {
   const q = (f.q || '').trim().toLowerCase();
   return list.filter(c =>
-    (!q || [c.name, c.phone, c.pppoe, c.area, c.address, c.packageName, c.device].join(' ').toLowerCase().includes(q)) &&
+    (!q || [c.serial, c.name, c.phone, c.pppoe, c.area, c.address, c.packageName, c.device].join(' ').toLowerCase().includes(q)) &&
     (!f.partner || c.partner === f.partner) &&
     (!f.pkg || (f.pkg === '__none' ? !c.packageName : c.packageName === f.pkg)) &&
     (!f.area || (f.area === '__none' ? !c.area : c.area === f.area)) &&
@@ -247,6 +248,7 @@ export function sortCustomers(list, key = 'name') {
   const byName = (a, b) => (a.name || '').localeCompare(b.name || '');
   const by = {
     name: byName,
+    serial: (a, b) => (a.serial || 1e9) - (b.serial || 1e9) || byName(a, b),
     expiry: (a, b) => (a.expiry || '9999').localeCompare(b.expiry || '9999') || byName(a, b),
     balance: (a, b) => (b.balance || 0) - (a.balance || 0) || byName(a, b),
     pkg: (a, b) => (a.packageName || '~').localeCompare(b.packageName || '~') || byName(a, b)
@@ -314,3 +316,32 @@ Muhammad Rafiq | 0315 2850907
 Tayyab Ali | 0312 8901554
 Asad Ali | 0313 3305373 | WhatsApp only
 RaheeM Ali | 0371 2125328`;
+
+
+// ---------- package cost / profit ----------
+const findPkg = (c, pkgs) => (pkgs || []).find(x => String(x.name).toLowerCase() === String(c?.packageName || '').toLowerCase());
+// Company ka rate / customer ki monthly fee: har recovery ka itna hissa package cost hai.
+export function costRatio(c, pkgs) {
+  const p = findPkg(c, pkgs), cost = Number(p?.cost) || 0, fee = Number(c?.fee) || Number(p?.price) || 0;
+  return cost && fee ? cost / fee : 0;
+}
+export const txnCost = (t, c, pkgs) => (t.cost != null ? t.cost : Math.round((t.amount + (t.discount || 0)) * costRatio(c, pkgs)));
+
+// pays: live payments. Returns totals plus rows per partner, package and customer.
+export function profitReport(pays, customers, pkgs, partners = []) {
+  const byId = new Map(customers.map(c => [c.id, c]));
+  const blank = () => ({ n: 0, recovery: 0, cost: 0, profit: 0 });
+  const add = (o, t, cost) => { o.n++; o.recovery += t.amount; o.cost += cost; o.profit += t.amount - cost; };
+  const total = blank(), part = new Map(partners.map(p => [p, blank()])), pk = new Map(), cu = new Map();
+  let noCost = 0;
+  for (const t of pays) {
+    const c = byId.get(t.customerId), cost = txnCost(t, c, pkgs);
+    if (t.cost == null && !costRatio(c, pkgs)) noCost++;
+    add(total, t, cost);
+    const pn = t.partner || 'Unassigned'; if (!part.has(pn)) part.set(pn, blank()); add(part.get(pn), t, cost);
+    const kn = c?.packageName || '(Bina package)'; if (!pk.has(kn)) pk.set(kn, blank()); add(pk.get(kn), t, cost);
+    const cn = t.customerId; if (!cu.has(cn)) cu.set(cn, { ...blank(), name: t.customerName, pkg: c?.packageName || '', serial: c?.serial || '' }); add(cu.get(cn), t, cost);
+  }
+  const rows = m => [...m].map(([key, v]) => ({ key, ...v }));
+  return { total, noCost, byPartner: rows(part), byPackage: rows(pk).sort((a, b) => b.recovery - a.recovery), byCustomer: [...cu.values()].sort((a, b) => b.recovery - a.recovery) };
+}
