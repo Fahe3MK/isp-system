@@ -65,7 +65,7 @@ service cloud.firestore {
               : request.resource.data.type == 'payment'
                 && getAfter(docPath('customers', request.resource.data.customerId)).data.lastPayment == id);
       allow update: if admin();   // void
-      allow delete: if false;     // history is never deleted
+      allow delete: if admin();   // only an admin can delete (duplicates); balance is corrected by the app
     }
 
     // Invoice/receipt numbers only move forward, one at a time
