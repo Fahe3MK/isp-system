@@ -193,3 +193,4 @@ dialog #toast{bottom:12px}
   #print{display:block;max-width:76mm;font-size:13px}
   #print table td{padding:3px 0;white-space:normal;border:0}
 }
+.sr{display:inline-block;min-width:26px;text-align:center;font-size:12px;font-weight:600;color:var(--brand);background:var(--brand-l);border-radius:6px;padding:0 6px;margin-right:8px;vertical-align:1px}
