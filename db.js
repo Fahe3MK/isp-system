@@ -90,7 +90,7 @@ export async function postEntry(customerId, { renew, pay, date, enteredBy }) {
     }
     if (pay) {
       n.rcp++;
-      const t = { ...base, type: 'payment', no: 'RCP-' + String(n.rcp).padStart(5, '0'), amount: pay.amount, discount: pay.discount || 0, method: pay.method, note: pay.note || '' };
+      const t = { ...base, type: 'payment', no: 'RCP-' + String(n.rcp).padStart(5, '0'), amount: pay.amount, discount: pay.discount || 0, method: pay.method, note: pay.note || '', cost: Math.max(0, Math.round(pay.cost || 0)) };
       made.push({ ref: doc(db, 'txns', t.no), data: t });
     }
     if (made.length === 2) { made[0].data.pairNo = made[1].data.no; made[1].data.pairNo = made[0].data.no; }   // invoice <-> receipt made together
@@ -140,7 +140,35 @@ export async function editTxn(id, f, by) {
     if (cSnap.exists() && delta) tx.update(cRef, { balance: (cSnap.data().balance || 0) + delta });
     const change = { amount: next.amount, discount: next.discount, date: f.date, note: f.note || '', balanceAfter: (t.balanceAfter || 0) + delta,
       edited: true, editedBy: by, editedAt: serverTimestamp() };
-    if (t.type === 'payment') change.method = f.method;
+    if (t.type === 'payment') {
+      change.method = f.method;
+      if (t.cost != null) { const o = t.amount + (t.discount || 0), n = next.amount + next.discount; change.cost = o ? Math.round(t.cost * n / o) : t.cost; }
+    }
     tx.update(tRef, change);
   });
+}
+
+// Admin only: delete an entry for good (duplicates). The customer's balance (and expiry for an invoice) is put back.
+export async function deleteTxn(id) {
+  return runTransaction(db, async tx => {
+    const tRef = doc(db, 'txns', id), tSnap = await tx.get(tRef);
+    if (!tSnap.exists()) throw new Error('Entry nahi mili (shayad pehle hi delete ho chuki).');
+    const t = tSnap.data(), cRef = doc(db, 'customers', t.customerId), cSnap = await tx.get(cRef);
+    if (cSnap.exists() && !t.voided) {
+      const c = cSnap.data(), change = { balance: (c.balance || 0) + (t.type === 'bill' ? -t.amount : t.amount + (t.discount || 0)) };
+      if (t.type === 'bill' && c.expiry === t.to) change.expiry = t.prevExpiry || '';
+      tx.update(cRef, change);
+    }
+    tx.delete(tRef);
+  });
+}
+
+// Admin only: give serial numbers to many customers (small batches because of the rules lookup limit)
+export async function setSerials(items, progress = () => {}) {
+  for (let i = 0; i < items.length; i += 8) {
+    const batch = writeBatch(db);
+    for (const it of items.slice(i, i + 8)) batch.update(doc(db, 'customers', it.id), { serial: it.serial });
+    await batch.commit();
+    progress(Math.min(i + 8, items.length));
+  }
 }
