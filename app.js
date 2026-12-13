@@ -2,7 +2,7 @@ import * as db from './db.js';
 import * as files from './pdf.js';
 import { today, statusOf, renewBase, addMonths, monthBounds, partnerReport, toCSV, buildImport, waNumber, mikrotikScript,
   daysLeft, expiryText, filterCustomers, sortCustomers, groupSummary, fillTemplate, DEFAULT_REMINDER, reminderStatus,
-  overlappingBill, sameDayEntry, ledger, parseContacts, DEFAULT_CONTACTS } from './logic.js';
+  overlappingBill, sameDayEntry, ledger, parseContacts, DEFAULT_CONTACTS, profitReport, txnCost, costRatio } from './logic.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const h = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,7 +32,10 @@ function toast(msg) {
   ($('#dlg').open ? $('#dlg') : document.body).appendChild(t);
   clearTimeout(toast.t); toast.t = setTimeout(() => t.remove(), 4000);
 }
-const fail = e => { console.error(e); toast(e.code === 'permission-denied' ? 'Permission nahi hai (rules check karein).' : e.message); };
+const fail = e => { console.error(e); toast(e.code === 'permission-denied' ? 'Permission nahi hai: Firestore rules dobara publish karein (README) ya admin se login karein.' : e.message + (e.code ? ` (${e.code})` : '')); };
+const nextSerial = () => Math.max(0, ...S.customers.map(c => Number(c.serial) || 0)) + 1;
+const pkgCost = c => Number(S.packages.find(p => p.name.toLowerCase() === String(c.packageName || '').toLowerCase())?.cost) || 0;
+const payCost = (c, amount, discount, monthlyFee) => Math.round((amount + (discount || 0)) * costRatio({ ...c, fee: monthlyFee || c.fee }, S.packages));
 
 function download(name, text, type = 'text/csv') {
   const a = document.createElement('a');
@@ -83,6 +86,7 @@ const byField = () => ({ name: 'enteredBy', label: 'Entered by', value: S.me.nam
 function customerForm(c = {}) {
   const locked = !!c.id && !isAdmin();
   const d = form(c.id ? 'Edit customer' : 'New customer', [
+    { name: 'serial', label: 'Serial no.', type: 'number', min: 0, value: c.serial || (c.id ? 0 : nextSerial()) },
     { name: 'name', label: 'Name', value: c.name, required: true },
     { name: 'phone', label: 'Phone (03xx…)', value: c.phone },
     { name: 'email', label: 'Email (reminder ke liye, optional)', type: 'email', value: c.email },
@@ -103,6 +107,8 @@ function customerForm(c = {}) {
     { name: 'disconnected', label: 'Disconnected (band connection)', type: 'checkbox', value: c.disconnected, full: true },
     byField()
   ], async data => {
+    if (data.serial && S.customers.some(x => x.id !== c.id && Number(x.serial) === data.serial)) throw new Error(`Serial ${data.serial} pehle se kisi aur customer ka hai.`);
+    if (!data.serial && !c.id) data.serial = nextSerial();
     const same = data.phone && S.customers.find(x => x.id !== c.id && waNumber(x.phone) && waNumber(x.phone) === waNumber(data.phone));
     if (same && !confirm(`Ye number "${same.name}" ke naam par pehle se hai. Phir bhi save karein?`)) throw new Error('Save nahi kiya.');
     if (data.pppoe && S.customers.some(x => x.id !== c.id && x.pppoe?.toLowerCase() === data.pppoe.toLowerCase()))
@@ -130,7 +136,9 @@ function confirmPaymentDup(hist, date, amount) {
 
 function entryForm(c, renewing) {
   const from = renewBase(c);
+  const pc = pkgCost(c);
   form(`${renewing ? 'Renew' : 'Receive payment'} — ${c.name} (baqaya ${rs(c.balance)})`, [
+    ...(pc ? [{ type: 'hint', label: `Package cost Rs ${pc}/month · customer fee ${rs(c.fee)} · profit ${rs(c.fee - pc)}/month` }] : []),
     ...(renewing ? [
       { name: 'from', label: 'Start from', type: 'date', value: from, required: true },
       { name: 'months', label: 'Months', type: 'number', min: 1, value: 1, required: true },
@@ -159,7 +167,7 @@ function entryForm(c, renewing) {
     const made = await db.postEntry(c.id, {
       date: d.date, enteredBy: d.enteredBy,
       renew: renewing ? { from: d.from, months: d.months, amount: d.bill, seenExpiry: c.expiry || '' } : null,
-      pay: paying ? { amount: d.amount, discount: d.discount, method: d.method, note: d.note } : null
+      pay: paying ? { amount: d.amount, discount: d.discount, method: d.method, note: d.note, cost: payCost(c, d.amount, d.discount, renewing && d.months > 0 && d.bill > 0 ? d.bill / d.months : c.fee) } : null
     });
     setTimeout(() => showSlip(made[made.length - 1]), 0);
   });
@@ -265,6 +273,7 @@ const ICON = {
   trend: '<path d="m3 17 6-6 4 4 8-8M15 7h6v6"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'
 };
+ICON.profit = ICON.trend;
 const svg = n => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ''}</svg>`;
 const signal = n => `<span class="sig s${n}" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`;
 function bars(c) {
@@ -280,7 +289,7 @@ const btn = (act, id, text, cls = '') => `<button class="sm ${cls}" data-act="${
 function customerRows(list) {
   return table(['Customer', 'Package', 'Expiry', 'Balance', 'Partner', ''], list.map(c => {
     const st = statusOf(c), sent = c.lastReminder === today();
-    return `<tr><td><b>${h(c.name)}</b><small>${h([c.pppoe, c.phone, c.area].filter(Boolean).join(' · '))}</small></td>
+    return `<tr><td>${c.serial ? `<span class="sr">${h(c.serial)}</span>` : ''}<b>${h(c.name)}</b><small>${h([c.pppoe, c.phone, c.area].filter(Boolean).join(' · '))}</small></td>
       <td>${h(c.packageName)}<small>${rs(c.fee)}</small></td>
       <td><div class="exp ${st}">${signal(bars(c))}<div>${h(c.expiry || '-')}<small class="days ${st}">${h(expiryText(c))}</small></div></div><span class="tag ${st}">${LABEL[st]}</span>${sent ? '<small class="sent">Reminder bheja gaya</small>' : ''}</td>
       <td>${rs(c.balance)}</td><td>${h(c.partner)}</td>
@@ -314,7 +323,9 @@ function recoveryView() {
     .sort((a, b) => b.date.localeCompare(a.date) || b.no.localeCompare(a.no));
   const pays = base.filter(t => t.type === 'payment' && !t.voided);
   const bills = base.filter(t => t.type === 'bill' && !t.voided);
-  const total = sum(pays);
+  const total = sum(pays), byId = new Map(S.customers.map(c => [c.id, c])), cost = pays.reduce((n, t) => n + txnCost(t, byId.get(t.customerId), S.packages), 0);
+  const seen = new Map(), dups = new Set();
+  [...S.txns].filter(t => !t.voided).sort((a, b) => a.no.localeCompare(b.no)).forEach(t => { const k = [t.type, t.customerId, t.date, t.amount].join('|'); if (seen.has(k)) dups.add(t.id); else seen.set(k, t.id); });
   const split = (title, keyOf, seed = []) => {
     const m = new Map(seed.map(k => [k, { n: 0, amt: 0 }]));
     pays.forEach(t => { const k = keyOf(t) || '-', o = m.get(k) || { n: 0, amt: 0 }; o.n++; o.amt += t.amount; m.set(k, o); });
@@ -323,11 +334,11 @@ function recoveryView() {
   };
   return {
     items,
-    sum: `<div class="stats">${stat('Total recovery', rs(total), { icon: 'cash', tone: 'brand' })}${stat('Receipts', pays.length, { icon: 'check' })}${stat('Discount', rs(sum(pays, 'discount')), { icon: 'trend' })}${stat('Invoices (billed)', rs(sum(bills)), { icon: 'calendar' })}</div>
+    sum: `<div class="stats">${stat('Total recovery', rs(total), { icon: 'cash', tone: 'brand' })}${stat('Receipts', pays.length, { icon: 'check' })}${stat('Discount', rs(sum(pays, 'discount')), { icon: 'trend' })}${stat('Invoices (billed)', rs(sum(bills)), { icon: 'calendar' })}${stat('Package cost', rs(cost), { icon: 'wallet', tone: 'warn' })}${stat('Profit', rs(total - cost), { icon: 'trend', tone: 'ok' })}</div>
       <div class="grid2">${split('Partner wise recovery', t => t.partner || 'Unassigned', partners())}${split('Kis ne wasool kiya', t => t.enteredBy)}${split('Method wise', t => t.method)}</div>`,
     list: table(['No', 'Date', 'Customer', 'Amount', 'Partner', 'Entered by', ''], items.map(t =>
-      `<tr class="${t.voided ? 'void' : ''}"><td>${h(t.no)}</td><td>${h(t.date)}</td><td>${h(t.customerName)}</td><td>${rs(t.amount)}<small>${h(t.type === 'bill' ? 'Invoice' : t.method)}${t.discount ? ' · discount ' + rs(t.discount) : ''}</small></td>
-      <td>${h(t.partner)}</td><td>${h(t.enteredBy)}</td><td class="acts">${btn('slip', t.id, 'View')}${isAdmin() && !t.voided ? ' ' + btn('editTxn', t.id, 'Edit') + ' ' + btn('void', t.id, 'Void', 'danger') : ''}</td></tr>`))
+      `<tr class="${t.voided ? 'void' : ''}"><td>${h(t.no)}</td><td>${h(t.date)}</td><td>${h(t.customerName)}</td><td>${rs(t.amount)}<small>${h(t.type === 'bill' ? 'Invoice' : t.method)}${t.discount ? ' · discount ' + rs(t.discount) : ''}${t.edited ? ' · edited' : ''}${dups.has(t.id) ? ' · <span class="tag due">Duplicate?</span>' : ''}</small></td>
+      <td>${h(t.partner)}</td><td>${h(t.enteredBy)}</td><td class="acts">${btn('slip', t.id, 'View')}${isAdmin() && !t.voided ? ' ' + btn('editTxn', t.id, 'Edit') + ' ' + btn('void', t.id, 'Void', 'danger') : ''}${isAdmin() ? ' ' + btn('delTxn', t.id, 'Delete', 'danger') : ''}</td></tr>`))
   };
 }
 function refreshRecovery() {
@@ -381,6 +392,7 @@ const pages = {
     const attention = sortCustomers(S.customers.filter(c => ['due', 'expired'].includes(statusOf(c))), 'expiry').reverse().slice(0, 30);
     const d7 = f({ when: 'd7' }), bal = f({ status: 'balance' });
     const pk = groupSummary(S.customers, c => c.packageName, []).sort((a, b) => b.total - a.total).slice(0, 6).map(r => [r.key || '(Bina package)', r.total]);
+    const pr = profitReport(pays, S.customers, S.packages, partners());
     const byPartner = partners().map(p => [p, sum(pays.filter(t => t.partner === p))]);
     const un = sum(pays.filter(t => !partners().includes(t.partner))); if (un) byPartner.push(['Unassigned', un]);
     return `<div class="stats lead">
@@ -395,6 +407,8 @@ const pages = {
       ${stat('Expired', f({ status: 'expired' }).length, { icon: 'alert', tone: 'bad' })}
       ${stat('Disconnected', f({ status: 'off' }).length, { icon: 'off' })}
       ${stat('Agle 7 din', d7.length, { icon: 'renewals', sub: rs(sum(d7, 'fee')) + ' expected' })}
+      ${stat('Package cost', rs(pr.total.cost), { icon: 'wallet' })}
+      ${stat('Profit', rs(pr.total.profit), { icon: 'trend', tone: 'ok' })}
       ${stat('Kharcha', rs(sum(S.expenses)), { icon: 'expenses' })}
       ${stat('Net', rs(sum(pays) - sum(S.expenses)), { icon: 'reports', tone: sum(pays) - sum(S.expenses) < 0 ? 'bad' : '' })}</div>
       <div class="dash">
@@ -405,6 +419,25 @@ const pages = {
       </div>
       <h2 class="sec">Expiring / expired</h2><div class="wrap">${customerRows(attention)}</div>`;
   },
+  profit() {
+    const pays = live().filter(t => t.type === 'payment'), r = profitReport(pays, S.customers, S.packages, partners());
+    const T = r.total, exp = sum(S.expenses), margin = T.recovery ? Math.round(T.profit * 100 / T.recovery) : 0;
+    const rep = partnerReport(partners(), S.customers, S.txns, S.expenses);
+    const pkgInfo = k => S.packages.find(p => p.name === k);
+    return `${!S.packages.some(p => p.cost) ? `<div class="note">${svg('alert')}<p><b>Package cost set nahi.</b> Settings &gt; Packages mein har package ka company rate (cost) likhein, tab hi profit sahi aayega.</p></div>`
+      : r.noCost ? `<div class="note">${svg('alert')}<p>${r.noCost} receipts ke package ki cost maloom nahi, un mein poori recovery profit ginti hai.</p></div>` : ''}
+      <div class="bar"><button data-act="exportProfit">Export</button><span class="muted">Profit = wasool hui raqam − package cost. Har receipt mein package cost ka hissa customer ke package ke hisaab se nikalta hai.</span></div>
+      <div class="stats lead">${stat('Total recovery', rs(T.recovery), { icon: 'cash', tone: 'brand', sub: T.n + ' receipts' })}${stat('Package cost', rs(T.cost), { icon: 'wallet', tone: 'warn' })}
+        ${stat('Profit', rs(T.profit), { icon: 'trend', tone: 'ok', sub: margin + '% margin' })}${stat('Kharcha ke baad net', rs(T.profit - exp), { icon: 'reports', tone: T.profit - exp < 0 ? 'bad' : 'ok', sub: 'Kharcha ' + rs(exp) })}</div>
+      <h2 class="sec">Partner wise</h2><div class="wrap">${table(['Partner', 'Receipts', 'Recovery', 'Package cost', 'Profit', 'Kharcha', 'Net'], r.byPartner.map(x => {
+        const e = rep.find(y => y.name === x.key)?.expense || 0;
+        return `<tr><td><b>${h(x.key)}</b></td><td>${x.n}</td><td>${rs(x.recovery)}</td><td>${rs(x.cost)}</td><td>${rs(x.profit)}</td><td>${rs(e)}</td><td><b>${rs(x.profit - e)}</b></td></tr>`; }))}</div>
+      <h2 class="sec">Package wise</h2><div class="wrap">${table(['Package', 'Price', 'Cost', 'Receipts', 'Recovery', 'Package cost', 'Profit'], r.byPackage.map(x =>
+        `<tr><td><b>${h(x.key)}</b></td><td>${pkgInfo(x.key) ? rs(pkgInfo(x.key).price) : '-'}</td><td>${pkgInfo(x.key)?.cost ? rs(pkgInfo(x.key).cost) : '-'}</td><td>${x.n}</td><td>${rs(x.recovery)}</td><td>${rs(x.cost)}</td><td><b>${rs(x.profit)}</b></td></tr>`))}</div>
+      <h2 class="sec">Recovered customers</h2><div class="wrap">${table(['Serial', 'Customer', 'Package', 'Receipts', 'Recovery', 'Package cost', 'Profit'], r.byCustomer.slice(0, 150).map(x =>
+        `<tr><td>${h(x.serial)}</td><td><b>${h(x.name)}</b></td><td>${h(x.pkg)}</td><td>${x.n}</td><td>${rs(x.recovery)}</td><td>${rs(x.cost)}</td><td>${rs(x.profit)}</td></tr>`))}</div>
+      ${r.byCustomer.length > 150 ? '<p class="muted">Pehle 150 dikh rahe hain; sab ke liye Export karein.</p>' : ''}`;
+  },
   customers() {
     const all = S.customers, n = o => filterCustomers(all, o).length;
     const chip = (v, label, count) => `<button class="chip ${S.filter === v ? 'on' : ''}" data-chip="${v}">${label} <b>${count}</b></button>`;
@@ -413,12 +446,12 @@ const pages = {
     const pk = groupSummary(all, c => c.packageName, S.packages.map(p => p.name));
     return `<div class="chips">${chip('', 'Total customers', all.length)}${chip('running', 'Active', n({ status: 'running' }))}${chip('due', 'Expiring (3 din)', n({ status: 'due' }))}
       ${chip('expired', 'Expired', n({ status: 'expired' }))}${chip('off', 'Disconnected', n({ status: 'off' }))}${chip('balance', 'Baqaya wale', n({ status: 'balance' }))}</div>
-      <div class="bar"><input type="search" id="q" placeholder="Name, phone, PPPoE, area, package…" value="${h(S.q)}">
+      <div class="bar"><input type="search" id="q" placeholder="Serial, name, phone, PPPoE, area…" value="${h(S.q)}">
         <select id="fPkg">${opts([['', 'All packages'], ...pkgs.map(p => [p, p]), ['__none', '(Bina package)']], S.fPkg)}</select>
         <select id="fArea">${opts([['', 'All areas'], ...areas.map(p => [p, p]), ['__none', '(Bina area)']], S.fArea)}</select>
         <select id="fPartner">${opts([['', 'All partners'], ...partners().map(p => [p, p])], S.fPartner)}</select>
         <select id="fWhen">${opts([['', 'Expiry: sab'], ['expired', 'Expired'], ['today', 'Aaj expire'], ['d3', '3 din mein'], ['d7', '7 din mein'], ['d15', '15 din mein'], ['d30', '30 din mein'], ['month', 'Is mahine expire'], ['nodate', 'Expiry nahi']], S.fWhen)}</select>
-        <select id="fSort">${opts([['name', 'Sort: Naam'], ['expiry', 'Sort: Expiry (qareeb pehle)'], ['balance', 'Sort: Baqaya (zyada pehle)'], ['pkg', 'Sort: Package']], S.sort)}</select></div>
+        <select id="fSort">${opts([['name', 'Sort: Naam'], ['expiry', 'Sort: Expiry (qareeb pehle)'], ['balance', 'Sort: Baqaya (zyada pehle)'], ['pkg', 'Sort: Package'], ['serial', 'Sort: Serial no.']], S.sort)}</select></div>
       <div class="bar"><button class="primary" data-act="newCustomer">+ Customer</button><button data-act="exportCustomers">Export</button>
         <button data-act="clearFilters">Filters saaf</button></div>
       <details class="card"><summary><b>Package wise summary</b> <span class="muted">(kisi package par click karein to filter lag jayega)</span></summary>
@@ -485,6 +518,8 @@ const pages = {
       <div class="bar"><button data-act="template">Template (CSV)</button><input type="file" id="csv" accept=".csv,.tsv,.txt,.xlsx,.xls"></div>
       <label>Ya data yahan paste karein (header ke sath)<textarea id="paste" rows="4">${h(S.paste)}</textarea></label>
       <p><button data-act="importPaste">Paste kiya hua check karein</button></p></div>
+      <div class="card"><h2>Serial numbers</h2><p>${S.customers.filter(c => !c.serial).length} customers ka serial number nahi hai. Naam ke hisaab se agle number lag jayenge; jin ka serial pehle se hai unhe nahi chheda jata.</p>
+      <button data-act="assignSerials" ${S.customers.some(c => !c.serial) ? '' : 'disabled'}>Serial lagayein</button></div>
       <div class="card"><h2>Backup</h2><p>Saare customers, entries aur expenses ki copy.</p><button data-act="backup">Download full backup (JSON)</button></div>` : ''}
       <div class="card"><h2>My password</h2><button data-act="password">Change password</button></div>`;
   },
@@ -495,7 +530,7 @@ const pages = {
       <p class="muted">Contacts (invoice par Complain / Contact): ${contacts().map(c => h(c.name)).join(', ')}</p>
       <button class="primary" data-act="business">Edit business, contacts &amp; reminder text</button></div>
       <h2 class="sec">Packages</h2><div class="bar"><button data-act="newPackage">+ Package</button></div>
-      <div class="wrap">${table(['Name', 'Price', ''], S.packages.map(p => `<tr><td>${h(p.name)}</td><td>${rs(p.price)}</td><td>${btn('editPackage', p.id, 'Edit')} ${btn('delPackage', p.id, 'Delete', 'danger')}</td></tr>`))}</div>
+      <div class="wrap">${table(['Name', 'Customer price', 'Package cost', 'Profit / month', ''], S.packages.map(p => `<tr><td>${h(p.name)}</td><td>${rs(p.price)}</td><td>${p.cost ? rs(p.cost) : '<span class="muted">set nahi</span>'}</td><td>${p.cost ? rs(p.price - p.cost) : '-'}</td><td>${btn('editPackage', p.id, 'Edit')} ${btn('delPackage', p.id, 'Delete', 'danger')}</td></tr>`))}</div>
       ${isAdmin() ? `<h2 class="sec">Users</h2><div class="bar"><button data-act="newUser">+ User</button></div>
       <div class="wrap">${table(['Name', 'Login', 'Type', 'Settings', 'Status', ''], S.users.map(u => `<tr><td>${h(u.name)}</td><td>${h(u.username)}</td><td>${h(u.role)}</td><td>${u.role === 'admin' || u.canSettings ? 'Yes' : 'No'}</td><td>${u.active ? 'Active' : 'Blocked'}</td><td>${u.id === db.myUid() ? '' : btn('editUser', u.id, 'Edit')}</td></tr>`))}</div>` : ''}`;
   }
@@ -547,7 +582,8 @@ const find = (list, id) => list.find(x => x.id === id);
 const del = async (path, what) => { if (confirm(what + ' delete karein?')) await db.remove(path); };
 
 function packageForm(p = {}) {
-  form('Package', [{ name: 'name', label: 'Name (e.g. 10 Mbps)', value: p.name, required: true }, { name: 'price', label: 'Price', type: 'number', min: 0, value: p.price, required: true }],
+  form('Package', [{ name: 'name', label: 'Name (e.g. 10 Mbps)', value: p.name, required: true }, { name: 'price', label: 'Customer price (renewal)', type: 'number', min: 0, value: p.price, required: true },
+    { name: 'cost', label: 'Package cost (company ka rate)', type: 'number', min: 0, value: p.cost || 0, full: true }],
     d => p.id ? db.update('packages/' + p.id, d) : db.add('packages', d));
 }
 function complaintForm(x = {}) {
@@ -580,6 +616,24 @@ const actions = {
   menu: () => { S.menu = !S.menu; $('.shell')?.classList.toggle('menu-open', S.menu); },
   mail: id => mailReminder(find(S.customers, id)),
   editTxn: id => txnEditForm(find(S.txns, id)),
+  delTxn: async id => {
+    const t = find(S.txns, id);
+    if (!confirm(`${t.no} (${t.customerName}, ${rs(t.amount)}) hamesha ke liye delete karein? Customer ka baqaya${t.type === 'bill' ? ' aur expiry' : ''} wapas theek ho jayega.${t.pairNo ? ` Iska jorra ${t.pairNo} alag se delete karna hoga.` : ''}`)) return;
+    await db.deleteTxn(t.id); toast('Delete ho gayi');
+  },
+  assignSerials: async () => {
+    const todo = S.customers.filter(c => !c.serial).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    if (!todo.length || !confirm(`${todo.length} customers ko serial dein?`)) return;
+    let n = nextSerial() - 1;
+    await db.setSerials(todo.map(c => ({ id: c.id, serial: ++n })), k => toast(`${k} / ${todo.length}`));
+    toast('Serial lag gaye');
+  },
+  exportProfit: () => {
+    const r = profitReport(live().filter(t => t.type === 'payment'), S.customers, S.packages, partners());
+    exportDialog({ title: 'Profit report', file: `profit-${S.from}_${S.to}`, sub: `${rangeText()} · Recovery ${rs(r.total.recovery)} · Package cost ${rs(r.total.cost)} · Profit ${rs(r.total.profit)}`,
+      head: ['Serial', 'Customer', 'Package', 'Receipts', 'Recovery', 'Package cost', 'Profit'], right: [0, 3, 4, 5, 6],
+      rows: r.byCustomer.map(x => [x.serial, x.name, x.pkg, x.n, x.recovery, x.cost, x.profit]) });
+  },
   exportRenewals: () => exportDialog({ title: 'Renewals', file: 'renewals-' + today(), sub: `${rwList().length} customers · ${today()}`,
     head: ['Name', 'Phone', 'Email', 'PPPoE', 'Package', 'Fee', 'Expiry', 'Days left', 'Balance', 'Partner', 'Area'], right: [5, 7, 8],
     rows: rwList().map(c => [c.name, c.phone, c.email, c.pppoe, c.packageName, c.fee, c.expiry, daysLeft(c) ?? '', c.balance, c.partner, c.area]) }),
@@ -637,9 +691,9 @@ const actions = {
   exportCustomers: () => {
     const list = visible();
     exportDialog({ title: 'Customers', file: 'customers-' + today(), sub: `${list.length} customers · Monthly ${rs(sum(list, 'fee'))} · Baqaya ${rs(sum(list.filter(c => c.balance > 0), 'balance'))}`,
-      head: ['Name', 'Phone', 'Email', 'Address', 'Area', 'PPPoE', 'Package', 'Fee', 'Partner', 'Expiry', 'Days left', 'Balance', 'Status', 'Connection', 'Device', 'Install date', 'Note'],
-      rows: list.map(c => [c.name, c.phone, c.email, c.address, c.area, c.pppoe, c.packageName, c.fee, c.partner, c.expiry, daysLeft(c) ?? '', c.balance, LABEL[statusOf(c)], c.connType, c.device, c.installDate, c.note]),
-      pdfCols: [0, 1, 4, 6, 7, 9, 10, 11, 12], right: [7, 10, 11] });
+      head: ['Serial', 'Name', 'Phone', 'Email', 'Address', 'Area', 'PPPoE', 'Package', 'Fee', 'Partner', 'Expiry', 'Days left', 'Balance', 'Status', 'Connection', 'Device', 'Install date', 'Note'],
+      rows: list.map(c => [c.serial || '', c.name, c.phone, c.email, c.address, c.area, c.pppoe, c.packageName, c.fee, c.partner, c.expiry, daysLeft(c) ?? '', c.balance, LABEL[statusOf(c)], c.connType, c.device, c.installDate, c.note]),
+      pdfCols: [0, 1, 2, 5, 7, 8, 10, 11, 12, 13], right: [0, 8, 11, 12] });
   },
   exportTxns: () => {
     const items = recoveryView().items, tot = sum(items.filter(t => t.type === 'payment' && !t.voided));
@@ -666,7 +720,7 @@ const actions = {
       const c = byLabel.get(x.customer);
       if (!c) throw new Error('Customer list mein se chunein.');
       if (x.amount <= 0 && x.discount <= 0) throw new Error('Amount likhein.');
-      const made = await db.postEntry(c.id, { date: x.date, enteredBy: x.enteredBy, renew: null, pay: { amount: x.amount, discount: x.discount, method: x.method, note: x.note } });
+      const made = await db.postEntry(c.id, { date: x.date, enteredBy: x.enteredBy, renew: null, pay: { amount: x.amount, discount: x.discount, method: x.method, note: x.note, cost: payCost(c, x.amount, x.discount, c.fee) } });
       setTimeout(() => showSlip(made[0]), 0);
     });
     const f = $('form', d);
@@ -680,8 +734,8 @@ const actions = {
     head: ['Partner', 'Users', 'Active now', 'Package total', 'Billed', 'Received', 'Expense', 'Net'], right: [1, 2, 3, 4, 5, 6, 7],
     rows: partnerReport(partners(), S.customers, S.txns, S.expenses).map(r => [r.name, r.users, r.active, r.packageTotal, r.billed, r.received, Math.round(r.expense), Math.round(r.net)]) }),
   mikrotik: () => download('isp-sync.rsc', mikrotikScript(S.customers, Number($('#grace').value) || 0), 'text/plain'),
-  template: () => download('customers-template.csv', toCSV([['name', 'phone', 'email', 'address', 'area', 'pppoe', 'package', 'fee', 'partner', 'expiry', 'balance', 'connection', 'device', 'note'],
-    ['Ali Khan', '03001234567', 'ali@example.com', 'House 1', 'Latifabad', 'ali01', '10 Mbps', 1500, partners()[0], today(), 0, 'Fiber', 'ZTEG12345678', '']])),
+  template: () => download('customers-template.csv', toCSV([['serial', 'name', 'phone', 'email', 'address', 'area', 'pppoe', 'package', 'fee', 'partner', 'expiry', 'balance', 'connection', 'device', 'note'],
+    [1, 'Ali Khan', '03001234567', 'ali@example.com', 'House 1', 'Latifabad', 'ali01', '10 Mbps', 1500, partners()[0], today(), 0, 'Fiber', 'ZTEG12345678', '']])),
   backup: async () => {
     const out = {};
     for (const c of ['customers', 'packages', 'txns', 'expenses', 'complaints']) out[c] = await db.getAll(c);
@@ -726,7 +780,8 @@ function startImport(text) {
       let done = 0;
       try {
         if (!navigator.onLine) throw new Error('Internet nahi hai.');
-        const rows = res.good.map(r => ({ ...r, enteredBy: S.me.name,
+        let nx = nextSerial() - 1;
+        const rows = res.good.map(r => ({ ...r, serial: r.serial || ++nx, enteredBy: S.me.name,
           packageName: S.packages.find(p => p.name.toLowerCase() === r.packageName.toLowerCase())?.name || r.packageName }));
         if ($('#mkpk')?.checked) for (const p of newPk.values()) await db.add('packages', p);
         await db.importCustomers(rows, n => { done = n; $('#prog').textContent = `${n} / ${rows.length} ho gaye…`; });
@@ -742,8 +797,8 @@ function startImport(text) {
 }
 
 // ---------- shell ----------
-const NAV = [['dashboard', 'Dashboard'], ['customers', 'Customers'], ['renewals', 'Renewals'], ['recovery', 'Recovery'], ['expenses', 'Expenses'], ['complaints', 'Complaints'], ['reports', 'Reports'], ['tools', 'Tools'], ['settings', 'Settings']];
-const DATED = ['dashboard', 'recovery', 'expenses', 'reports'];
+const NAV = [['dashboard', 'Dashboard'], ['customers', 'Customers'], ['renewals', 'Renewals'], ['recovery', 'Recovery'], ['profit', 'Profit'], ['expenses', 'Expenses'], ['complaints', 'Complaints'], ['reports', 'Reports'], ['tools', 'Tools'], ['settings', 'Settings']];
+const DATED = ['dashboard', 'recovery', 'profit', 'expenses', 'reports'];
 
 function render() {
   if (!S.me) return;
